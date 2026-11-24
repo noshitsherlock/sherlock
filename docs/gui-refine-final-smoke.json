@@ -1,0 +1,7 @@
+{
+  "version": "0.2.1",
+  "release_sha256": "f6c0f249aa306f4b3536338c3db288ab30c032218205dcc4d28843aa867b1f4e",
+  "source_sha256": "abba146c7985416b50d2b606d4cc36a213837e5855f2036d6ce003e16205e5f0",
+  "visible_native_window": true,
+  "closed_qa_owned_process": true
+}

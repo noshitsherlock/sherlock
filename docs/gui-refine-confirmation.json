@@ -1,0 +1,117 @@
+{
+  "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+  "release_sha256": "035a62d866dcd47467e1c51ce25ec90ff7112b2b89eac427c2d46dac81b17ab9",
+  "cases": [
+    {
+      "artifact": "release",
+      "sha256": "035a62d866dcd47467e1c51ce25ec90ff7112b2b89eac427c2d46dac81b17ab9",
+      "name": "desktop-dark",
+      "pid": 74267,
+      "bounds": {
+        "Height": 772,
+        "Width": 1120,
+        "X": 720,
+        "Y": 190
+      },
+      "screenshot": "screenshots-refine/desktop-dark.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+      "name": "desktop-light",
+      "pid": 74298,
+      "bounds": {
+        "Height": 772,
+        "Width": 1120,
+        "X": 720,
+        "Y": 190
+      },
+      "screenshot": "screenshots-refine/desktop-light.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+      "name": "compact-dark",
+      "pid": 74338,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 870,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine/compact-dark.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+      "name": "compact-light",
+      "pid": 74366,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 870,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine/compact-light.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+      "name": "compact-empty",
+      "pid": 74383,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 870,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine/compact-empty.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+      "name": "desktop-selection",
+      "pid": 74433,
+      "bounds": {
+        "Height": 772,
+        "Width": 1120,
+        "X": 720,
+        "Y": 190
+      },
+      "screenshot": "screenshots-refine/desktop-selection.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "4c0e2634bfa15df99f549cdee243887a1800a6aee28ce6aed835dfc1ec7504d2",
+      "name": "compact-review",
+      "pid": 74462,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 870,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine/compact-review.png",
+      "launch_and_capture": "pass"
+    }
+  ],
+  "fixtures": [
+    {
+      "pid": 74263,
+      "port": 53411,
+      "folder_label": "Familj \u0394 l\u00e5ng projektmapp med flera ord"
+    },
+    {
+      "pid": 74264,
+      "port": 0,
+      "folder_label": "Worker f\u00f6r skolkalendern"
+    }
+  ],
+  "fixture_controls_survived": true
+}

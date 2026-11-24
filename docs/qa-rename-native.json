@@ -1,0 +1,12 @@
+{
+  "native_title": "NoShitSherlock",
+  "bounds": {
+    "Height": 772,
+    "Width": 1120,
+    "X": 720,
+    "Y": 190
+  },
+  "screenshot": "rename-native.png",
+  "owned_pid": 78933,
+  "qa_owned_gui_closed": true
+}

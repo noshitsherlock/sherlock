@@ -1,0 +1,237 @@
+{
+  "date": "2026-11-24",
+  "environment": "macOS arm64",
+  "debug_sha256": "c58e7e59d0d305a74404ffafff4dbba1489347eea0b67bc3444615567dcbc818",
+  "scope": "Independent disposable process fixtures; not native GUI or Linux runtime verification",
+  "grouping_membership": [
+    {
+      "check": "project folders and worktree marker grouped distinctly",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "same-project independent servers remain separate services",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "launcher/server/helper hierarchy forms one service",
+      "passed": true,
+      "detail": "{'eligible': True, 'exclusion': None, 'id': '55204:1795525513', 'pids': [55204, 55205, 55206], 'project_id': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-eksaxfdr/project-a', 'root_pid': 55204}"
+    },
+    {
+      "check": "runtime + purpose AND filter keeps servers, removes nonsocket helpers",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "dry run exact captured target set",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "dry run leaves targets alive",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "interactive bulk review shown",
+      "passed": true,
+      "detail": "  Review stop \u00b7 SIGTERM\r\n  3 exact processes across 1 services\r\n\r\n  55204  node \u00b7 started 1795525513\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-eksaxfdr/project-a\r\n    \"/opt/homebrew/bin/node\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v\r\n    02-eksaxfdr/project-a/npm-cli.js\"\r\n\r\n  55205  node \u00b7 started 1795525513\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-eksaxfdr/project-a\r\n    TCP 127.0.0.1:51285\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \"const \r\n    net=require('net');const \r\n    s=net.createServer();s.listen(0,'127.0.0.1',()=>console.log(JSON.stringify(\r\n    {pid:process.pid,port:s.address().port})));\"\r\n\r\n  55206  node \u00b7 started 1795525513\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-eksaxfdr/project-a\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \r\n    \"setInterval(()=>{},1000)\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 3 to confirm: "
+    },
+    {
+      "check": "membership change refuses reviewed plan",
+      "passed": true,
+      "detail": "  Review stop \u00b7 SIGTERM\r\n  3 exact processes across 1 services\r\n\r\n  55204  node \u00b7 started 1795525513\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-eksaxfdr/project-a\r\n    \"/opt/homebrew/bin/node\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v\r\n    02-eksaxfdr/project-a/npm-cli.js\"\r\n\r\n  55205  node \u00b7 started 1795525513\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-eksaxfdr/project-a\r\n    TCP 127.0.0.1:51285\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \"const \r\n    net=require('net');const \r\n    s=net.createServer();s.listen(0,'127.0.0.1',()=>console.log(JSON.stringify(\r\n    {pid:process.pid,port:s.address().port})));\"\r\n\r\n  55206  node \u00b7 started 1795525513\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-eksaxfdr/project-a\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \r\n    \"setInterval(()=>{},1000)\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 3 to confirm: STOP 3\r\n  whatisrunning: error\r\n  Service membership changed. Review a new plan; no signal sent\r\n"
+    },
+    {
+      "check": "membership rejection sends no signals to captured targets",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "reviewed service stop reports each target",
+      "passed": true,
+      "detail": "[{'pid': 55204, 'status': 'exited', 'message': 'PID 55204 exited after SIGTERM'}, {'pid': 55205, 'status': 'exited', 'message': 'PID 55205 exited after SIGTERM'}, {'pid': 55206, 'status': 'exited', 'message': 'PID 55206 exited after SIGTERM'}, {'pid': 55227, 'status': 'exited', 'message': 'PID 55227 exited after SIGTERM'}]"
+    },
+    {
+      "check": "other same-project service and other project survive",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "project preview includes independent servers, excludes unrelated project and nonwatch helper",
+      "passed": true,
+      "detail": "{'targets': [{'identity': {'pid': 55120, 'started': 1795525509, 'executable': '/opt/homebrew/bin/node', 'command': ['/opt/homebrew/bin/node', '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-eksaxfdr/project-a/server-one.js'], 'uid': 501}, 'name': 'node', 'cwd': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-eksaxfdr/project-a', 'parent': 55114, 'ancestors': [{'pid': 55114, 'name': 'Python'}, {'pid': 74087, 'name': 'codex'}, {'pid': 92523, 'name': 'codex'}, {'pid': 1, 'name': 'launchd'}], 'agent': 'Codex', 'listeners': [{'address': '127.0.0.1:51279', 'port': 51279}], 'development': True, 'memory_bytes': 36077568, 'age_seconds': 6}, {'identity': {'pid': 55199, 'started': 1795525513, 'executable': '/opt/homebrew/bin/node', 'command': ['/opt/homebrew/bin/node', '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-eksaxfdr/project-a/server-two.js'], 'uid': 501}, 'name': 'node', 'cwd': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-eksaxfdr/project-a', 'parent': 55114, 'ancestors': [{'pid': 55114, 'name': 'Python'}, {'pid': 74087, 'name': 'codex'}, {'pid': 92523, 'name': 'codex'}, {'pid': 1, 'name': 'launchd'}], 'agent': 'Codex', 'listeners': [{'address': '127.0.0.1:51281', 'port': 51281}], 'development': True, 'memory_bytes': 31604736, 'age_seconds': 2}], 'service_ids': ['55120:1795525509', '55199:1795525513'], 'exclusions': ['PID 55203: No isolated server or watcher boundary established']}"
+    },
+    {
+      "check": "project stop exits selected servers and retains controls",
+      "passed": true,
+      "detail": "[{'pid': 55120, 'status': 'exited', 'message': 'PID 55120 exited after SIGTERM'}, {'pid': 55199, 'status': 'exited', 'message': 'PID 55199 exited after SIGTERM'}]"
+    }
+  ],
+  "protection_identity": [
+    {
+      "check": "unknown compiled listener visible in default development view",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "unknown + server facet finds custom listener",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "own agent role and database role classified and excluded",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "project stop preview excludes protected agent/database listeners",
+      "passed": true,
+      "detail": "{'targets': [{'identity': {'pid': 56427, 'started': 1795525619, 'executable': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02-onppp3es/custom-server', 'command': ['/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02-onppp3es/custom-server'], 'uid': 501}, 'name': 'custom-server', 'cwd': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02-onppp3es', 'parent': 56417, 'ancestors': [{'pid': 56417, 'name': 'Python'}, {'pid': 74087, 'name': 'codex'}, {'pid': 92523, 'name': 'codex'}, {'pid': 1, 'name': 'launchd'}], 'agent': 'Codex', 'listeners': [{'address': '127.0.0.1:51444', 'port': 51444}], 'development': False, 'memory_bytes': 1884160, 'age_seconds': 1}], 'service_ids': ['56427:1795525619'], 'exclusions': ['PID 56428: Contains protected, cross-project, or ambiguous descendants; stop individual processes explicitly', 'PID 56429: Contains protected, cross-project, or ambiguous descendants; stop individual processes explicitly']}"
+    },
+    {
+      "check": "explicit protected service bulk stop refuses without signal",
+      "passed": true,
+      "detail": "  whatisrunning: error\n  No eligible processes selected. PID 56428: Contains protected, \n  cross-project, or ambiguous descendants; stop individual processes explicitly\n"
+    },
+    {
+      "check": "multiple-service review includes both exact PIDs",
+      "passed": true,
+      "detail": "  Review stop \u00b7 SIGTERM\r\n  2 exact processes across 2 services\r\n  Services: 56427:1795525619, 56485:1795525620\r\n\r\n  56427  custom-server \u00b7 started 1795525619\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -onppp3es\r\n    TCP 127.0.0.1:51444\r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-onppp3es/custom-server\"\r\n\r\n  56485  Python \u00b7 started 1795525620\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -onppp3es\r\n    TCP 127.0.0.1:51451\r\n    \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versio\r\n    ns/3.15/Resources/Python.app/Contents/MacOS/Python\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-onppp3es/exec-listener.py\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 2 to confirm: "
+    },
+    {
+      "check": "fixture changed exec identity while retaining PID and listening socket",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "later target identity change rejects entire plan before first signal",
+      "passed": true,
+      "detail": "  Review stop \u00b7 SIGTERM\r\n  2 exact processes across 2 services\r\n  Services: 56427:1795525619, 56485:1795525620\r\n\r\n  56427  custom-server \u00b7 started 1795525619\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -onppp3es\r\n    TCP 127.0.0.1:51444\r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-onppp3es/custom-server\"\r\n\r\n  56485  Python \u00b7 started 1795525620\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -onppp3es\r\n    TCP 127.0.0.1:51451\r\n    \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versio\r\n    ns/3.15/Resources/Python.app/Contents/MacOS/Python\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-onppp3es/exec-listener.py\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 2 to confirm: STOP 2\r\n  whatisrunning: error\r\n  PID 56485 changed identity, parent, or folder. Review again; no signal sent\r\n"
+    },
+    {
+      "check": "fresh multiple-service stop exits both, retains protected processes",
+      "passed": true,
+      "detail": "[{'pid': 56427, 'status': 'exited', 'message': 'PID 56427 exited after SIGTERM'}, {'pid': 56485, 'status': 'exited', 'message': 'PID 56485 exited after SIGTERM'}]"
+    }
+  ],
+  "bundled_release": {
+    "sha256": "84a84565da098eba5c3dab1c452bf095a720225159555e1e03a1a231f2383e2a",
+    "grouping_membership": [
+      {
+        "check": "project folders and worktree marker grouped distinctly",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "same-project independent servers remain separate services",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "launcher/server/helper hierarchy forms one service",
+        "passed": true,
+        "detail": "{'eligible': True, 'exclusion': None, 'id': '58642:1795525844', 'pids': [58642, 58643, 58644], 'project_id': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-cw1fzhry/project-a', 'root_pid': 58642}"
+      },
+      {
+        "check": "runtime + purpose AND filter keeps servers, removes nonsocket helpers",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "dry run exact captured target set",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "dry run leaves targets alive",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "interactive bulk review shown",
+        "passed": true,
+        "detail": "  Review stop \u00b7 SIGTERM\r\n  3 exact processes across 1 services\r\n  Services: 58642:1795525844\r\n\r\n  58642  node \u00b7 started 1795525844\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-cw1fzhry/project-a\r\n    \"/opt/homebrew/bin/node\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v\r\n    02-cw1fzhry/project-a/npm-cli.js\"\r\n\r\n  58643  node \u00b7 started 1795525844\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-cw1fzhry/project-a\r\n    TCP 127.0.0.1:51734\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \"const \r\n    net=require('net');const \r\n    s=net.createServer();s.listen(0,'127.0.0.1',()=>console.log(JSON.stringify(\r\n    {pid:process.pid,port:s.address().port})));\"\r\n\r\n  58644  node \u00b7 started 1795525844\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-cw1fzhry/project-a\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \r\n    \"setInterval(()=>{},1000)\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 3 to confirm: "
+      },
+      {
+        "check": "membership change refuses reviewed plan",
+        "passed": true,
+        "detail": "  Review stop \u00b7 SIGTERM\r\n  3 exact processes across 1 services\r\n  Services: 58642:1795525844\r\n\r\n  58642  node \u00b7 started 1795525844\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-cw1fzhry/project-a\r\n    \"/opt/homebrew/bin/node\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v\r\n    02-cw1fzhry/project-a/npm-cli.js\"\r\n\r\n  58643  node \u00b7 started 1795525844\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-cw1fzhry/project-a\r\n    TCP 127.0.0.1:51734\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \"const \r\n    net=require('net');const \r\n    s=net.createServer();s.listen(0,'127.0.0.1',()=>console.log(JSON.stringify(\r\n    {pid:process.pid,port:s.address().port})));\"\r\n\r\n  58644  node \u00b7 started 1795525844\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v0\r\n    2-cw1fzhry/project-a\r\n    \"/opt/homebrew/Cellar/node/26.13.0_2/bin/node\" \"-e\" \r\n    \"setInterval(()=>{},1000)\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 3 to confirm: STOP 3\r\n  whatisrunning: error\r\n  Service membership changed. Review a new plan; no signal sent\r\n"
+      },
+      {
+        "check": "membership rejection sends no signals to captured targets",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "reviewed service stop reports each target",
+        "passed": true,
+        "detail": "[{'pid': 58642, 'status': 'exited', 'message': 'PID 58642 exited after SIGTERM'}, {'pid': 58643, 'status': 'exited', 'message': 'PID 58643 exited after SIGTERM'}, {'pid': 58644, 'status': 'exited', 'message': 'PID 58644 exited after SIGTERM'}, {'pid': 58664, 'status': 'exited', 'message': 'PID 58664 exited after SIGTERM'}]"
+      },
+      {
+        "check": "other same-project service and other project survive",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "project preview includes independent servers, excludes unrelated project and nonwatch helper",
+        "passed": true,
+        "detail": "{'targets': [{'identity': {'pid': 58633, 'started': 1795525843, 'executable': '/opt/homebrew/bin/node', 'command': ['/opt/homebrew/bin/node', '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-cw1fzhry/project-a/server-one.js'], 'uid': 501}, 'name': 'node', 'cwd': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-cw1fzhry/project-a', 'parent': 58632, 'ancestors': [{'pid': 58632, 'name': 'Python'}, {'pid': 58626, 'name': 'zsh'}, {'pid': 74087, 'name': 'codex'}, {'pid': 92523, 'name': 'codex'}, {'pid': 1, 'name': 'launchd'}], 'agent': 'Codex', 'listeners': [{'address': '127.0.0.1:51726', 'port': 51726}], 'development': True, 'memory_bytes': 43827200, 'age_seconds': 2}, {'identity': {'pid': 58634, 'started': 1795525843, 'executable': '/opt/homebrew/bin/node', 'command': ['/opt/homebrew/bin/node', '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-cw1fzhry/project-a/server-two.js'], 'uid': 501}, 'name': 'node', 'cwd': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-independent-v02-cw1fzhry/project-a', 'parent': 58632, 'ancestors': [{'pid': 58632, 'name': 'Python'}, {'pid': 58626, 'name': 'zsh'}, {'pid': 74087, 'name': 'codex'}, {'pid': 92523, 'name': 'codex'}, {'pid': 1, 'name': 'launchd'}], 'agent': 'Codex', 'listeners': [{'address': '127.0.0.1:51728', 'port': 51728}], 'development': True, 'memory_bytes': 43974656, 'age_seconds': 2}], 'service_ids': ['58633:1795525843', '58634:1795525843'], 'exclusions': ['PID 58641: No isolated server or watcher boundary established']}"
+      },
+      {
+        "check": "project stop exits selected servers and retains controls",
+        "passed": true,
+        "detail": "[{'pid': 58633, 'status': 'exited', 'message': 'PID 58633 exited after SIGTERM'}, {'pid': 58634, 'status': 'exited', 'message': 'PID 58634 exited after SIGTERM'}]"
+      }
+    ],
+    "protection_identity": [
+      {
+        "check": "unknown compiled listener visible in default development view",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "unknown + server facet finds custom listener",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "own agent role and database role classified and excluded",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "project stop preview excludes protected agent/database listeners",
+        "passed": true,
+        "detail": "{'targets': [{'identity': {'pid': 58684, 'started': 1795525846, 'executable': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02-n4c3fx_y/custom-server', 'command': ['/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02-n4c3fx_y/custom-server'], 'uid': 501}, 'name': 'custom-server', 'cwd': '/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02-n4c3fx_y', 'parent': 58680, 'ancestors': [{'pid': 58680, 'name': 'Python'}, {'pid': 58626, 'name': 'zsh'}, {'pid': 74087, 'name': 'codex'}, {'pid': 92523, 'name': 'codex'}, {'pid': 1, 'name': 'launchd'}], 'agent': 'Codex', 'listeners': [{'address': '127.0.0.1:51737', 'port': 51737}], 'development': False, 'memory_bytes': 1884160, 'age_seconds': 0}], 'service_ids': ['58684:1795525846'], 'exclusions': ['PID 58685: Contains protected, cross-project, or ambiguous descendants; stop individual processes explicitly', 'PID 58686: Contains protected, cross-project, or ambiguous descendants; stop individual processes explicitly']}"
+      },
+      {
+        "check": "explicit protected service bulk stop refuses without signal",
+        "passed": true,
+        "detail": "  whatisrunning: error\n  No eligible processes selected. PID 58685: Contains protected, \n  cross-project, or ambiguous descendants; stop individual processes explicitly\n"
+      },
+      {
+        "check": "multiple-service review includes both exact PIDs",
+        "passed": true,
+        "detail": "  Review stop \u00b7 SIGTERM\r\n  2 exact processes across 2 services\r\n  Services: 58684:1795525846, 58709:1795525846\r\n\r\n  58684  custom-server \u00b7 started 1795525846\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -n4c3fx_y\r\n    TCP 127.0.0.1:51737\r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-n4c3fx_y/custom-server\"\r\n\r\n  58709  Python \u00b7 started 1795525846\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -n4c3fx_y\r\n    TCP 127.0.0.1:51740\r\n    \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versio\r\n    ns/3.15/Resources/Python.app/Contents/MacOS/Python\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-n4c3fx_y/exec-listener.py\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 2 to confirm: "
+      },
+      {
+        "check": "fixture changed exec identity while retaining PID and listening socket",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "check": "later target identity change rejects entire plan before first signal",
+        "passed": true,
+        "detail": "  Review stop \u00b7 SIGTERM\r\n  2 exact processes across 2 services\r\n  Services: 58684:1795525846, 58709:1795525846\r\n\r\n  58684  custom-server \u00b7 started 1795525846\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -n4c3fx_y\r\n    TCP 127.0.0.1:51737\r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-n4c3fx_y/custom-server\"\r\n\r\n  58709  Python \u00b7 started 1795525846\r\n    /private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v02\r\n    -n4c3fx_y\r\n    TCP 127.0.0.1:51740\r\n    \"/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versio\r\n    ns/3.15/Resources/Python.app/Contents/MacOS/Python\" \r\n    \"/private/var/folders/r8/5lxb5qls3j70jf5jp40g08sr0000gn/T/wir-protection-v0\r\n    2-n4c3fx_y/exec-listener.py\"\r\n\r\n  Membership and identities are rechecked before signaling. No automatic \r\n  escalation.\r\nType STOP 2 to confirm: STOP 2\r\n  whatisrunning: error\r\n  PID 58709 changed identity, parent, or folder. Review again; no signal sent\r\n"
+      },
+      {
+        "check": "fresh multiple-service stop exits both, retains protected processes",
+        "passed": true,
+        "detail": "[{'pid': 58684, 'status': 'exited', 'message': 'PID 58684 exited after SIGTERM'}, {'pid': 58709, 'status': 'exited', 'message': 'PID 58709 exited after SIGTERM'}]"
+      }
+    ]
+  }
+}

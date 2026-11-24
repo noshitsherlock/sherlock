@@ -1,0 +1,54 @@
+{
+  "release_sha256": "5b6d562eb75b633c496aa76d931bea4ac3065266113b1902d61785f163e794dd",
+  "version": "sherlock 0.2.2",
+  "checks": [
+    {
+      "check": "Release and bundled CLI bytes match",
+      "passed": true
+    },
+    {
+      "check": "CLI identifies sherlock 0.2.2",
+      "passed": true
+    },
+    {
+      "check": "Help uses app and CLI names",
+      "passed": true
+    },
+    {
+      "check": "Default JSON remains parseable and unstyled",
+      "passed": true
+    },
+    {
+      "check": "Grouped facet JSON remains parseable",
+      "passed": true
+    },
+    {
+      "check": "Bundle display names match",
+      "passed": true
+    },
+    {
+      "check": "Bundle identifier matches GUI",
+      "passed": true
+    },
+    {
+      "check": "Bundle version is current",
+      "passed": true
+    },
+    {
+      "check": "Bundle executable and icon exist",
+      "passed": true
+    },
+    {
+      "check": "Launcher invokes renamed CLI",
+      "passed": true
+    },
+    {
+      "check": "Old product folder is absent",
+      "passed": true
+    },
+    {
+      "check": "Old bundle and CLI exports absent",
+      "passed": true
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "sha256": "438c93a3189bbf2d55a4c6869ce70ad3e68dd3ebb5e8ab46d9ea38feec3738ad",
+  "release_sha256": "e842058b4e5ba8970291aa17deb7b8a11cbebca5acecee0fe0f684b13d2b57db",
+  "cases": [
+    {
+      "artifact": "debug",
+      "sha256": "438c93a3189bbf2d55a4c6869ce70ad3e68dd3ebb5e8ab46d9ea38feec3738ad",
+      "name": "desktop-dark",
+      "pid": 69531,
+      "bounds": {
+        "Height": 772,
+        "Width": 1120,
+        "X": 720,
+        "Y": 190
+      },
+      "screenshot": "screenshots-refine-candidate/desktop-dark.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "438c93a3189bbf2d55a4c6869ce70ad3e68dd3ebb5e8ab46d9ea38feec3738ad",
+      "name": "desktop-light",
+      "pid": 69569,
+      "bounds": {
+        "Height": 772,
+        "Width": 1120,
+        "X": 3280,
+        "Y": 190
+      },
+      "screenshot": "screenshots-refine-candidate/desktop-light.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "438c93a3189bbf2d55a4c6869ce70ad3e68dd3ebb5e8ab46d9ea38feec3738ad",
+      "name": "compact-dark",
+      "pid": 69598,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 3430,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine-candidate/compact-dark.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "438c93a3189bbf2d55a4c6869ce70ad3e68dd3ebb5e8ab46d9ea38feec3738ad",
+      "name": "compact-light",
+      "pid": 69617,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 3430,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine-candidate/compact-light.png",
+      "launch_and_capture": "pass"
+    },
+    {
+      "artifact": "debug",
+      "sha256": "438c93a3189bbf2d55a4c6869ce70ad3e68dd3ebb5e8ab46d9ea38feec3738ad",
+      "name": "compact-empty",
+      "pid": 69691,
+      "bounds": {
+        "Height": 552,
+        "Width": 820,
+        "X": 3430,
+        "Y": 245
+      },
+      "screenshot": "screenshots-refine-candidate/compact-empty.png",
+      "launch_and_capture": "pass"
+    }
+  ],
+  "fixtures": [
+    {
+      "pid": 69529,
+      "port": 52870,
+      "folder_label": "Familj \u0394 l\u00e5ng projektmapp med flera ord"
+    },
+    {
+      "pid": 69530,
+      "port": 0,
+      "folder_label": "Worker f\u00f6r skolkalendern"
+    }
+  ],
+  "fixture_controls_survived": true
+}
