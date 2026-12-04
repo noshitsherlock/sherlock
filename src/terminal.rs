@@ -35,10 +35,29 @@ impl ColorMode {
         }
     }
 }
+pub fn listing_command(first: &str) -> Option<&str> {
+    match first {
+        "list" | "watch" => Some(first),
+        flag if flag.starts_with('-') => Some("list"),
+        _ => None,
+    }
+}
+
+pub fn takes_value(arg: &str, listing: Option<&str>) -> bool {
+    match arg {
+        "--interval" => listing != Some("list"),
+        "--expect-start" => listing.is_none(),
+        "--search" | "--project" | "--port" | "--group" | "--runtime" | "--kind" | "--purpose" => {
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Consume only presentation flags, preserving values such as `--search --color=never`.
 pub fn color_options(args: &mut Vec<String>) -> Result<ColorMode, String> {
     let mut mode = ColorMode::Auto;
-    let mut keep = Vec::new();
+    let mut keep: Vec<String> = Vec::new();
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--color" {
@@ -47,20 +66,10 @@ pub fn color_options(args: &mut Vec<String>) -> Result<ColorMode, String> {
         } else if let Some(value) = args[i].strip_prefix("--color=") {
             mode = ColorMode::parse(value)?;
         } else {
+            let listing = listing_command(keep.first().unwrap_or(&args[i]));
+            let takes_operand = takes_value(&args[i], listing);
             keep.push(args[i].clone());
-            if [
-                "--search",
-                "--project",
-                "--interval",
-                "--expect-start",
-                "--group",
-                "--runtime",
-                "--kind",
-                "--purpose",
-            ]
-            .contains(&args[i].as_str())
-                && i + 1 < args.len()
-            {
+            if takes_operand && i + 1 < args.len() {
                 i += 1;
                 keep.push(args[i].clone());
             }
@@ -843,6 +852,7 @@ impl Terminal {
                     "--runtime NAME   node,bun,deno,python,php,ruby,java,dotnet,go,rust,unknown",
                     "--kind NAME      server,agent,database,watcher,unknown",
                     "--listeners      All your TCP listeners",
+                    "--port PORT      Exact TCP listener port (1..=65535), implies --listeners",
                     "--all            All your processes",
                     "--search TEXT    Search names, folders, ports or agents",
                     "--project PATH   Match a folder and its descendants",
@@ -878,6 +888,8 @@ impl Terminal {
         self.push(&mut lines, "Examples", 2, Style::new().bold());
         for example in [
             "sherlock --listeners",
+            "sherlock list --port 3000 --json",
+            "sherlock watch --port 3000",
             "sherlock watch --search family-calendar",
             "sherlock show 12345",
             "sherlock list --json",

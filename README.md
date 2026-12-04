@@ -20,6 +20,9 @@ The CLI binary and app bundle are local build outputs, not globally installed. N
 
 ```sh
 ./target/release/sherlock list --listeners
+./target/release/sherlock list --port 3000
+./target/release/sherlock list --port 3000 --json
+./target/release/sherlock watch --port 3000
 ./target/release/sherlock list --all --search family-calendar
 ./target/release/sherlock list --project /path/to/project --json
 ./target/release/sherlock watch --interval 3
@@ -33,6 +36,8 @@ Replace the example PID with the process you intend to stop. `stop` displays its
 Scripts can use `stop PID --yes --expect-start EPOCH --json`, taking `EPOCH` from the selected record's `identity.started`. The tool still refreshes and compares identity before signaling. List JSON contains `scanned_at`, `processes`, and `warnings`; watch emits one JSON document per refresh with `--json`. Exit status is 0 for completed commands and 1 for errors/refusal/cancellation. A successful signal may leave the process running: inspect `exited` and `message` in the stop result.
 
 `--project` filters that directory and its descendants using path boundaries. Project grouping separately detects the nearest `.git` marker (file or directory), keeping worktrees separate; otherwise it uses the exact working folder. Home/root and missing folders remain unassigned.
+
+`list` and `watch` accept one `--port PORT` value from 1 through 65535. It matches processes with an observed TCP listener on that exact port, including custom executables. It implies `--listeners` unless you set an explicit scope. `--all` still requires the exact listener. Search, project, runtime and purpose filters also have to match. `--tree` can show related helpers as context, and JSON keeps those helpers outside the primary `processes` array.
 
 ## Projects, hierarchy and reviewed stopping (0.2)
 
@@ -74,6 +79,8 @@ Interactive `watch` fits the visible terminal height and reports how many record
 ## Desktop
 
 A slim toolbar keeps search, Live and refresh close at hand. On wider windows, use the sidebar to switch between Development, Listening and All processes; compact windows keep the same views inline. Listening processes appear first, followed by useful working folders. Search names, folders, ports, PIDs, commands and inferred agents.
+
+Enter a whole number from 1 through 65535 in **Port** to find processes with an observed TCP listener on that exact port. The socket owner must also satisfy the current view, text search (including folders), runtime and purpose filters. In **Projects**, expand the matching service to see which child owns the listener and inspect its launcher and helpers. **Processes** lists the matching owners. The filter stays active during refresh. Use **Clear port** to remove it while keeping the other filters.
 
 Rows distinguish project/folder, process/PID, uptime and observed ports. Select a row for a persistent inspector: Stop and Force stop stay visible above scrolling details, while full addresses, agent source and complete command remain available. Long commands start as a clearly abbreviated preview; Show full command reveals the rest. Copy requests always use the complete value and acknowledge with a check mark. Executable, parent chain and start time sit under Executable and ancestry.
 
