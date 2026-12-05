@@ -4,6 +4,7 @@ use noshitsherlock::inventory::{Inventory, Purpose, Runtime};
 use noshitsherlock::{Entry, Scope, Snapshot};
 use std::collections::BTreeSet;
 use std::{
+    num::NonZeroU16,
     path::Path,
     sync::{
         Arc,
@@ -176,6 +177,51 @@ enum Message {
     BulkStopped(Result<String, String>),
     Stopped(Result<noshitsherlock::StopResult, String>),
 }
+
+const PORT_INPUT_ID: &str = "exact_port_filter";
+const PORT_GUIDANCE: &str = "Enter a whole port number from 1 through 65535.";
+const COPY_FEEDBACK_DURATION: Duration = Duration::from_secs(2);
+const COPY_PID_WIDTH: f32 = 72.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PortFilter {
+    Inactive,
+    Exact(NonZeroU16),
+    Invalid,
+}
+
+impl PortFilter {
+    fn parse(input: &str) -> Self {
+        let input = input.trim();
+        if input.is_empty() {
+            Self::Inactive
+        } else if input.bytes().all(|byte| byte.is_ascii_digit())
+            && let Ok(port) = input.parse()
+        {
+            Self::Exact(port)
+        } else {
+            Self::Invalid
+        }
+    }
+
+    fn matches(self, entry: &Entry) -> bool {
+        match self {
+            Self::Inactive => true,
+            Self::Exact(port) => entry
+                .listeners
+                .iter()
+                .any(|listener| listener.port == port.get()),
+            Self::Invalid => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PidCopyRow {
+    service_root: Option<(u32, u64)>,
+    process: (u32, u64),
+}
+
 struct App {
     snapshot: Option<Arc<Snapshot>>,
     inventory: Option<Arc<Inventory>>,
@@ -187,6 +233,7 @@ struct App {
     bulk_results: Option<String>,
     bulk_force: bool,
     query: String,
+    port_input: String,
     scope: Scope,
     selected: Option<u32>,
     pending: Option<(Entry, bool)>,
@@ -199,6 +246,7 @@ struct App {
     rx: Receiver<Message>,
     palette: Palette,
     copied: Option<(String, Instant)>,
+    copied_pid: Option<(PidCopyRow, Instant)>,
     full_command: bool,
     list_scroll: f32,
     search_active: bool,
@@ -224,6 +272,7 @@ impl App {
             } else {
                 String::new()
             },
+            port_input: String::new(),
             scope: Scope::Development,
             selected: None,
             pending: None,
@@ -236,6 +285,7 @@ impl App {
             rx,
             palette,
             copied: None,
+            copied_pid: None,
             full_command: false,
             list_scroll: 0.0,
             search_active: false,
@@ -284,43 +334,50 @@ impl App {
     fn was_copied(&self, key: &str) -> bool {
         self.copied
             .as_ref()
-            .is_some_and(|(k, t)| k == key && t.elapsed() < Duration::from_secs(2))
+            .is_some_and(|(k, t)| k == key && t.elapsed() < COPY_FEEDBACK_DURATION)
+    }
+    fn copy_pid_button(&mut self, ui: &mut egui::Ui, entry: &Entry, service_root: Option<&Entry>) {
+        let row = PidCopyRow {
+            service_root: service_root.map(|root| (root.pid(), root.identity.started)),
+            process: (entry.pid(), entry.identity.started),
+        };
+        let copied = if let Some((key, time)) = self.copied_pid
+            && key == row
+            && let Some(remaining) = COPY_FEEDBACK_DURATION.checked_sub(time.elapsed())
+            && !remaining.is_zero()
+        {
+            ui.ctx().request_repaint_after(remaining);
+            true
+        } else {
+            false
+        };
+        let response = ui.add_sized(
+            [COPY_PID_WIDTH, 26.0],
+            egui::Button::new(if copied { "Copied" } else { "Copy PID" }),
+        );
+        #[cfg(test)]
+        self.probe.copy_pids.insert(
+            (service_root.map(Entry::pid), entry.pid()),
+            (response.rect, response.id),
+        );
+        if response.clicked() {
+            ui.ctx().copy_text(entry.pid().to_string());
+            self.copied_pid = Some((row, Instant::now()));
+            ui.ctx().request_repaint();
+        }
     }
     fn ui(&mut self, ctx: &egui::Context) {
+        #[cfg(test)]
+        {
+            self.probe = Probe::default();
+        }
+        let mut initial_snapshot = false;
         while let Ok(message) = self.rx.try_recv() {
             self.busy = false;
             match message {
                 Message::Snapshot(snapshot) => {
-                    if self.snapshot.is_none() {
-                        self.selected = ordered(&snapshot, self.scope, &self.query)
-                            .first()
-                            .map(|p| p.pid());
-                    }
+                    initial_snapshot |= self.snapshot.is_none();
                     let inventory = Inventory::build(&snapshot);
-                    if self.snapshot.is_none() && self.grouped {
-                        let mut candidates: Vec<_> = inventory
-                            .services
-                            .iter()
-                            .filter(|s| {
-                                s.eligible
-                                    && s.pids.iter().any(|id| {
-                                        snapshot
-                                            .processes
-                                            .iter()
-                                            .any(|p| p.pid() == *id && p.matches(&self.query, None))
-                                    })
-                                    && s.pids.iter().any(|id| {
-                                        inventory
-                                            .classification(*id)
-                                            .is_some_and(|c| c.purposes.contains(&Purpose::Server))
-                                    })
-                            })
-                            .collect();
-                        candidates.sort_by_key(|s| (&s.project_id, s.root_pid));
-                        if let Some(service) = candidates.first() {
-                            self.selected = Some(service.root_pid);
-                        }
-                    }
                     // Debug-only staging for native verification; this never sends signals.
                     if cfg!(debug_assertions)
                         && self.snapshot.is_none()
@@ -393,6 +450,7 @@ impl App {
         // begin-pass before a newly focused row has acquired its lock filter.
         let arrow_direction = if !egui::Popup::is_any_open(ctx)
             && !self.search_active
+            && !ctx.memory(|m| m.has_focus(egui::Id::new(PORT_INPUT_ID)))
             && (self.pending.is_none()
                 && self.bulk_pending.is_none()
                 && self.bulk_results.is_none())
@@ -419,40 +477,64 @@ impl App {
         if wide {
             self.navigation(ctx, &counts);
         }
+        let port = PortFilter::parse(&self.port_input);
         let mut entries = snapshot
             .as_ref()
             .map(|s| ordered(s, self.scope, &self.query))
             .unwrap_or_default();
-        if let Some(inv) = &self.inventory {
-            entries.retain(|e| {
-                inv.classifications.get(&e.pid()).is_some_and(|c| {
-                    self.runtime.is_none_or(|r| r == c.runtime)
-                        && self.purpose.is_none_or(|p| c.purposes.contains(&p))
+        entries.retain(|e| {
+            port.matches(e)
+                && self.inventory.as_ref().is_none_or(|inv| {
+                    inv.classification(e.pid()).is_some_and(|c| {
+                        self.runtime.is_none_or(|r| r == c.runtime)
+                            && self.purpose.is_none_or(|p| c.purposes.contains(&p))
+                    })
                 })
-            });
-        }
+        });
 
-        let mut displayed: BTreeSet<u32> = entries.iter().map(|e| e.pid()).collect();
-        if self.grouped
-            && let Some(inv) = &self.inventory
-        {
-            let matching = displayed.clone();
-            for service in &inv.services {
-                if service.pids.iter().any(|pid| matching.contains(pid)) {
-                    displayed.extend(service.pids.iter().copied());
-                }
+        let matching: BTreeSet<u32> = entries.iter().map(|e| e.pid()).collect();
+        if initial_snapshot {
+            self.selected = entries.first().map(|entry| entry.pid());
+            if port == PortFilter::Inactive
+                && self.grouped
+                && let Some(inv) = &self.inventory
+                && let Some(service) = inv
+                    .services
+                    .iter()
+                    .filter(|service| {
+                        service.eligible
+                            && service.pids.iter().any(|id| matching.contains(id))
+                            && service.pids.iter().any(|id| {
+                                inv.classification(*id)
+                                    .is_some_and(|c| c.purposes.contains(&Purpose::Server))
+                            })
+                    })
+                    .min_by_key(|service| (&service.project_id, service.root_pid))
+            {
+                self.selected = Some(service.root_pid);
             }
         }
         // Filtering never leaves an unrelated, hidden process in the inspector.
-        if self.selected.is_some_and(|pid| !displayed.contains(&pid))
-            && snapshot
-                .as_ref()
-                .is_some_and(|s| s.processes.iter().any(|p| Some(p.pid()) == self.selected))
-            && (self.pending.is_none()
-                && self.bulk_pending.is_none()
-                && self.bulk_results.is_none())
-        {
-            self.selected = None;
+        let mut selected = snapshot.as_ref().and_then(|s| {
+            s.processes
+                .iter()
+                .find(|entry| Some(entry.pid()) == self.selected)
+        });
+        let visible_in_inspector = selected.is_some_and(|entry| {
+            matching.contains(&entry.pid())
+                || (self.grouped
+                    && self.inventory.as_ref().is_some_and(|inv| {
+                        inv.services.iter().any(|service| {
+                            service.pids.contains(&entry.pid())
+                                && service.pids.iter().any(|id| matching.contains(id))
+                        })
+                    }))
+        });
+        if !visible_in_inspector {
+            if selected.is_some() || port != PortFilter::Inactive {
+                self.selected = None;
+            }
+            selected = None;
         }
 
         let mut keyboard_target = None;
@@ -466,18 +548,16 @@ impl App {
                 Some(i) => i.saturating_sub(1),
             };
             self.choose(entries[next].pid());
+            selected = Some(entries[next]);
             self.search_active = false;
             keyboard_target = Some(next);
         }
-        let selected = snapshot
-            .as_ref()
-            .and_then(|s| s.processes.iter().find(|p| Some(p.pid()) == self.selected))
-            .cloned();
-        self.inspector(ctx, selected.as_ref());
+        self.inspector(ctx, selected);
         if self.grouped && self.inventory.is_some() {
             self.grouped_list(
                 ctx,
-                &entries,
+                &matching,
+                port,
                 keyboard_target.and_then(|i| entries.get(i).map(|e| e.pid())),
             );
         } else {
@@ -504,6 +584,7 @@ impl App {
     }
     fn filters(&mut self, ctx: &egui::Context) {
         let p = self.palette;
+        let compact = ctx.content_rect().width() < 1060.0;
         egui::TopBottomPanel::top("inventory_filters")
             .frame(
                 egui::Frame::new()
@@ -525,7 +606,7 @@ impl App {
                             });
                         });
                     ui.add_space(6.0);
-                    if self.grouped && ctx.content_rect().width() < 1060.0 {
+                    if self.grouped && compact {
                         egui::ComboBox::from_id_salt("compact_scope")
                             .width(112.0)
                             .selected_text(match self.scope {
@@ -581,10 +662,64 @@ impl App {
                         self.runtime = None;
                         self.purpose = None;
                     }
+                    if compact {
+                        ui.end_row();
+                    }
+                    ui.horizontal(|ui| {
+                        let label = ui.label("Port");
+                        let input = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.port_input)
+                                    .id(egui::Id::new(PORT_INPUT_ID))
+                                    .desired_width(64.0),
+                            )
+                            .labelled_by(label.id);
+                        let clear = ui.add_enabled(
+                            !self.port_input.is_empty(),
+                            egui::Button::new("Clear port").frame(false),
+                        );
+                        #[cfg(test)]
+                        {
+                            self.probe.port = Some(input.rect);
+                            self.probe.clear_port = Some(clear.rect);
+                        }
+                        #[cfg(not(test))]
+                        let _ = input;
+                        if clear.clicked() {
+                            self.port_input.clear();
+                        }
+                    });
                 });
+                if PortFilter::parse(&self.port_input) == PortFilter::Invalid {
+                    ui.label(RichText::new(PORT_GUIDANCE).color(p.danger));
+                }
             });
     }
-    fn grouped_list(&mut self, ctx: &egui::Context, entries: &[&Entry], keyboard_pid: Option<u32>) {
+    fn port_empty_state(&mut self, ui: &mut egui::Ui) -> bool {
+        match PortFilter::parse(&self.port_input) {
+            PortFilter::Inactive => false,
+            PortFilter::Invalid => true,
+            PortFilter::Exact(port) => {
+                ui.label(format!("No matching TCP listeners on port {port}."));
+                let clear = ui.button("Clear port");
+                #[cfg(test)]
+                {
+                    self.probe.empty_clear_port = Some(clear.rect);
+                }
+                if clear.clicked() {
+                    self.port_input.clear();
+                }
+                true
+            }
+        }
+    }
+    fn grouped_list(
+        &mut self,
+        ctx: &egui::Context,
+        visible: &BTreeSet<u32>,
+        port: PortFilter,
+        keyboard_pid: Option<u32>,
+    ) {
         let Some(inv) = self.inventory.clone() else {
             return;
         };
@@ -592,7 +727,6 @@ impl App {
             return;
         };
         let p = self.palette;
-        let visible: BTreeSet<u32> = entries.iter().map(|e| e.pid()).collect();
         let mut projects: Vec<_> = inv
             .projects
             .iter()
@@ -648,8 +782,10 @@ impl App {
             if visible.is_empty() {
                 ui.add_space(28.0);
                 ui.label(RichText::new("No matching processes").size(17.0).strong());
-                ui.label("Try another runtime or purpose, or browse All processes.");
-                if ui.button("Reset search and filters").clicked() { self.query.clear(); self.runtime = None; self.purpose = None; }
+                if !self.port_empty_state(ui) {
+                    ui.label("Try another runtime or purpose, or browse All processes.");
+                    if ui.button("Reset search and filters").clicked() { self.query.clear(); self.runtime = None; self.purpose = None; }
+                }
             }
             egui::ScrollArea::vertical().id_salt("project_scroll").auto_shrink([false, false]).show(ui, |ui| {
                 for project in projects {
@@ -691,7 +827,9 @@ impl App {
                                 check.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, service.eligible, checked, format!("Select service {}, PID {}", root.name, root.pid())));
                                 check.clone().on_hover_text(service.exclusion.as_deref().unwrap_or("Include this service in stop review"));
                                 if check.changed() { if checked { self.selected_services.insert(service.id.clone()); } else { self.selected_services.remove(&service.id); } }
-                                let response = ui.add_sized([ui.available_width(), 50.0], egui::Button::new("").frame(false));
+                                let can_copy = visible.contains(&root.pid()) && !root.listeners.is_empty();
+                                let copy_space = if can_copy { COPY_PID_WIDTH + ui.spacing().item_spacing.x } else { 0.0 };
+                                let response = ui.add_sized([ui.available_width() - copy_space, 50.0], egui::Button::new("").frame(false));
                                 let selected = self.selected == Some(root.pid());
                                 if selected || response.hovered() || response.has_focus() {
                                     ui.painter().rect_filled(response.rect, 7, if selected { p.selected } else { p.raised });
@@ -699,13 +837,16 @@ impl App {
                                 if response.has_focus() { ui.painter().rect_stroke(response.rect, 7, Stroke::new(1.0_f32, p.accent), egui::StrokeKind::Inside); }
                                 let left = response.rect.left() + 12.0;
                                 let ports: BTreeSet<u16> = snapshot.processes.iter().filter(|e| service.pids.contains(&e.pid())).flat_map(|e| e.listeners.iter().map(|l| l.port)).collect();
-                                let port_label = if ports.is_empty() { inv.classification(root.pid()).map(|c| if c.purposes.contains(&Purpose::Agent) { "Agent" } else if c.purposes.contains(&Purpose::Database) { "Database" } else if c.purposes.contains(&Purpose::Watcher) { "Watcher" } else { "Process" }).unwrap_or("Process").into() } else { format!("TCP {}", ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")) };
+                                let port_label = if let PortFilter::Exact(number) = port {
+                                    if port.matches(root) { format!("TCP {number}") } else { format!("Service TCP {number}") }
+                                } else if ports.is_empty() { inv.classification(root.pid()).map(|c| if c.purposes.contains(&Purpose::Agent) { "Agent" } else if c.purposes.contains(&Purpose::Database) { "Database" } else if c.purposes.contains(&Purpose::Watcher) { "Watcher" } else { "Process" }).unwrap_or("Process").into() } else { format!("TCP {}", ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")) };
                                 let badge_galley = ui.painter().layout_no_wrap(port_label.clone(), egui::FontId::proportional(11.0), p.text);
                                 let right_width = (badge_galley.size().x + 14.0).min(132.0);
                                 let title = service.pids.iter().find_map(|id| inv.classification(*id).and_then(|c| c.framework.as_deref())).unwrap_or(&root.name);
                                 paint_text(ui, egui::pos2(left, response.rect.top() + 6.0), response.rect.width() - right_width - 24.0, RichText::new(title).size(14.0).strong().color(p.text));
                                 let runtime = inv.classification(root.pid()).map_or("Unknown", |c| runtime_label(c.runtime));
-                                let detail = format!("{runtime} · PID {} · {} {}", root.pid(), service.pids.len(), if service.pids.len() == 1 { "process" } else { "processes" });
+                                let context = if port != PortFilter::Inactive && !visible.contains(&root.pid()) { " · context" } else { "" };
+                                let detail = format!("{runtime} · PID {} · {} {}{context}", root.pid(), service.pids.len(), if service.pids.len() == 1 { "process" } else { "processes" });
                                 paint_text(ui, egui::pos2(left, response.rect.top() + 28.0), response.rect.width() - 24.0, RichText::new(detail).size(11.5).color(p.muted));
                                 let label_rect = egui::Rect::from_min_size(egui::pos2(response.rect.right() - right_width - 8.0, response.rect.top() + 5.0), egui::vec2(right_width, 22.0));
                                 ui.painter().rect_filled(label_rect, 5, if ports.is_empty() { p.raised } else { p.green_bg });
@@ -715,6 +856,7 @@ impl App {
                                 #[cfg(test)] { self.probe.service_rows.insert(root.pid(), response.rect); self.probe.service_ids.insert(root.pid(), response.id); }
                                 if keyboard_pid == Some(root.pid()) { response.request_focus(); response.scroll_to_me(Some(egui::Align::Center)); }
                                 if response.clicked() { self.choose(root.pid()); }
+                                if can_copy { self.copy_pid_button(ui, root, Some(root)); }
                             });
                             #[cfg(test)] {  }
                             let body = header.body_unindented(|ui| {
@@ -725,14 +867,23 @@ impl App {
                                 }
                                 for entry in members {
                                     let depth = inv.depth(&snapshot, entry.pid()).min(8);
-                                    ui.scope_builder(egui::UiBuilder::new().id(("member_widgets", entry.pid(), entry.identity.started)), |ui| { ui.horizontal(|ui| {
+                                    ui.scope_builder(egui::UiBuilder::new().id(("member_widgets", &service.id, entry.pid(), entry.identity.started)), |ui| { ui.horizontal(|ui| {
                                         ui.add_space(42.0 + depth as f32 * 12.0);
                                         let c = inv.classification(entry.pid());
-                                        let text = format!("{} · PID {} · {}{}", entry.name, entry.pid(), c.map_or("Unknown", |c| runtime_label(c.runtime)), if visible.contains(&entry.pid()) { "" } else { " · context" });
-                                        let response = ui.add_sized([ui.available_width(), 30.0], egui::Button::selectable(self.selected == Some(entry.pid()), text));
+                                        let listener = match port {
+                                            PortFilter::Exact(number) if port.matches(entry) => format!(" · TCP {number} listener"),
+                                            _ => String::new(),
+                                        };
+                                        let context = if visible.contains(&entry.pid()) { "" } else { " · context" };
+                                        let text = format!("{} · PID {} · {}{listener}{context}", entry.name, entry.pid(), c.map_or("Unknown", |c| runtime_label(c.runtime)));
+                                        let can_copy = visible.contains(&entry.pid()) && !entry.listeners.is_empty();
+                                        let copy_space = if can_copy { COPY_PID_WIDTH + ui.spacing().item_spacing.x } else { 0.0 };
+                                        let button = egui::Button::selectable(self.selected == Some(entry.pid()), text);
+                                        let response = ui.add_sized([ui.available_width() - copy_space, 30.0], if can_copy { button.truncate() } else { button });
                                         if keyboard_pid == Some(entry.pid()) { response.request_focus(); response.scroll_to_me(Some(egui::Align::Center)); }
                                         if response.clicked() { self.choose(entry.pid()); }
                                         #[cfg(test)] { self.probe.service_rows.insert(entry.pid(), response.rect); }
+                                        if can_copy { self.copy_pid_button(ui, entry, Some(root)); }
                                     }); });
                                 }
                                 if let Some(reason) = &service.exclusion { ui.indent(service_key.with("reason"), |ui| { ui.add(egui::Label::new(RichText::new(reason).small().color(p.muted)).wrap()); }); }
@@ -1190,6 +1341,11 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(20, 20)),
             )
             .show(ctx, |ui| {
+                let copy_space = if entries.iter().any(|entry| !entry.listeners.is_empty()) {
+                    COPY_PID_WIDTH + ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                };
                 let (title, subtitle) = match self.scope {
                     Scope::Development => ("Development", "Servers, agents and development tools"),
                     Scope::Listeners => {
@@ -1247,7 +1403,7 @@ impl App {
                             .color(p.muted),
                     );
                     ui.painter().text(
-                        columns.right_top() + egui::vec2(-12.0, 0.0),
+                        columns.right_top() + egui::vec2(-12.0 - copy_space, 0.0),
                         egui::Align2::RIGHT_TOP,
                         "Uptime",
                         egui::FontId::proportional(11.0),
@@ -1273,12 +1429,14 @@ impl App {
                     );
                     ui.add_space(12.0);
                     ui.label(RichText::new("No matching processes").size(18.0).strong());
-                    ui.label(
-                        RichText::new("Try a different search, or browse Listening or All.")
-                            .color(p.muted),
-                    );
-                    if !self.query.is_empty() && ui.button("Clear search").clicked() {
-                        self.query.clear();
+                    if !self.port_empty_state(ui) {
+                        ui.label(
+                            RichText::new("Try a different search, or browse Listening or All.")
+                                .color(p.muted),
+                        );
+                        if !self.query.is_empty() && ui.button("Clear search").clicked() {
+                            self.query.clear();
+                        }
                     }
                 }
                 let mut scroll = egui::ScrollArea::vertical()
@@ -1301,53 +1459,62 @@ impl App {
                 let output = scroll.show_rows(ui, row_height, entries.len(), |ui, range| {
                     for entry in &entries[range] {
                         let response = ui
-                            .push_id((entry.pid(), entry.identity.started), |ui| {
-                                let response = ui.add_sized(
-                                    [ui.available_width(), row_height],
-                                    egui::Button::new("").frame(false),
-                                );
-                                if keyboard_target
-                                    .and_then(|i| entries.get(i))
-                                    .is_some_and(|p| p.pid() == entry.pid())
-                                {
-                                    response.request_focus();
-                                }
-                                if response.has_focus() {
-                                    ui.memory_mut(|memory| {
-                                        memory.set_focus_lock_filter(
-                                            response.id,
-                                            egui::EventFilter {
-                                                vertical_arrows: true,
-                                                ..Default::default()
-                                            },
-                                        )
-                                    });
-                                }
-                                let selected = self.selected == Some(entry.pid());
-                                paint_process(
-                                    ui,
-                                    response.rect,
-                                    entry,
-                                    selected,
-                                    response.hovered(),
-                                    response.has_focus(),
-                                    p,
-                                );
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Button,
-                                        true,
-                                        format!(
-                                            "{}, PID {}, {}, {}",
-                                            entry.name,
-                                            entry.pid(),
-                                            entry.folder(),
-                                            entry.ports_display()
-                                        ),
-                                    )
-                                });
-                                response
-                            })
+                            .scope_builder(
+                                egui::UiBuilder::new().id((entry.pid(), entry.identity.started)),
+                                |ui| {
+                                    ui.horizontal(|ui| {
+                                        let response = ui.add_sized(
+                                            [ui.available_width() - copy_space, row_height],
+                                            egui::Button::new("").frame(false),
+                                        );
+                                        if keyboard_target
+                                            .and_then(|i| entries.get(i))
+                                            .is_some_and(|p| p.pid() == entry.pid())
+                                        {
+                                            response.request_focus();
+                                        }
+                                        if response.has_focus() {
+                                            ui.memory_mut(|memory| {
+                                                memory.set_focus_lock_filter(
+                                                    response.id,
+                                                    egui::EventFilter {
+                                                        vertical_arrows: true,
+                                                        ..Default::default()
+                                                    },
+                                                )
+                                            });
+                                        }
+                                        let selected = self.selected == Some(entry.pid());
+                                        paint_process(
+                                            ui,
+                                            response.rect,
+                                            entry,
+                                            selected,
+                                            response.hovered(),
+                                            response.has_focus(),
+                                            p,
+                                        );
+                                        response.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::WidgetType::Button,
+                                                true,
+                                                format!(
+                                                    "{}, PID {}, {}, {}",
+                                                    entry.name,
+                                                    entry.pid(),
+                                                    entry.folder(),
+                                                    entry.ports_display()
+                                                ),
+                                            )
+                                        });
+                                        if !entry.listeners.is_empty() {
+                                            self.copy_pid_button(ui, entry, None);
+                                        }
+                                        response
+                                    })
+                                    .inner
+                                },
+                            )
                             .inner;
                         #[cfg(test)]
                         {
@@ -1932,6 +2099,9 @@ fn skeleton(ui: &mut egui::Ui, p: Palette) {
 #[derive(Default)]
 struct Probe {
     runtime: Option<egui::Rect>,
+    port: Option<egui::Rect>,
+    clear_port: Option<egui::Rect>,
+    empty_clear_port: Option<egui::Rect>,
     disclosures: std::collections::BTreeMap<u32, egui::Rect>,
     service_ids: std::collections::BTreeMap<u32, egui::Id>,
     service_checks: std::collections::BTreeMap<u32, egui::Rect>,
@@ -1941,6 +2111,7 @@ struct Probe {
     bulk_cancel: Option<egui::Rect>,
     copy_folder: Option<egui::Rect>,
     copy_command: Option<egui::Rect>,
+    copy_pids: std::collections::BTreeMap<(Option<u32>, u32), (egui::Rect, egui::Id)>,
     search: Option<egui::Rect>,
     clear: Option<egui::Rect>,
     rows: std::collections::BTreeMap<u32, egui::Rect>,
@@ -2005,6 +2176,7 @@ mod tests {
             bulk_results: None,
             bulk_force: false,
             query: String::new(),
+            port_input: String::new(),
             scope: Scope::Development,
             selected: Some(991101),
             pending: None,
@@ -2017,6 +2189,7 @@ mod tests {
             rx,
             palette,
             copied: None,
+            copied_pid: None,
             full_command: false,
             list_scroll: 0.0,
             search_active: false,
@@ -2025,6 +2198,14 @@ mod tests {
         (app, ctx)
     }
     fn frame(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        frame_at_size(app, ctx, events, [1120.0, 740.0])
+    }
+    fn frame_at_size(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        size: [f32; 2],
+    ) -> egui::FullOutput {
         let modifiers = events
             .iter()
             .find_map(|event| match event {
@@ -2036,7 +2217,7 @@ mod tests {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1120.0, 740.0),
+                    egui::vec2(size[0], size[1]),
                 )),
                 events,
                 modifiers,
@@ -2051,8 +2232,16 @@ mod tests {
         let _ = frame(app, ctx, vec![]);
     }
     fn click(app: &mut App, ctx: &egui::Context, rect: egui::Rect) -> egui::FullOutput {
+        click_at_size(app, ctx, rect, [1120.0, 740.0])
+    }
+    fn click_at_size(
+        app: &mut App,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        size: [f32; 2],
+    ) -> egui::FullOutput {
         let pos = rect.center();
-        let _ = frame(
+        let _ = frame_at_size(
             app,
             ctx,
             vec![
@@ -2064,8 +2253,9 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 },
             ],
+            size,
         );
-        frame(
+        frame_at_size(
             app,
             ctx,
             vec![egui::Event::PointerButton {
@@ -2074,6 +2264,7 @@ mod tests {
                 pressed: false,
                 modifiers: egui::Modifiers::NONE,
             }],
+            size,
         )
     }
     fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
@@ -2437,5 +2628,455 @@ mod tests {
         assert_eq!(app.selected, Some(991101));
         assert!(app.pending.is_none());
         assert!(app.bulk_pending.is_none());
+    }
+
+    const PORT_PROJECT: &str = "/workspace/café-web";
+
+    fn port_fixture() -> (App, egui::Context) {
+        let (mut app, ctx) = fixture();
+        let snapshot = Arc::make_mut(app.snapshot.as_mut().unwrap());
+        let template = snapshot.processes[0].clone();
+        let process = |pid, name: &str, folder: &str, parent, ports: &[u16]| {
+            let mut entry = template.clone();
+            entry.identity.pid = pid;
+            entry.identity.executable = Some(format!("/test/{name}"));
+            entry.identity.command = vec![name.into()];
+            entry.name = name.into();
+            entry.cwd = Some(folder.into());
+            entry.parent = parent;
+            entry.development = name != "custom-server";
+            entry.listeners = ports
+                .iter()
+                .map(|port| Listener {
+                    address: format!("127.0.0.1:{port}"),
+                    port: *port,
+                })
+                .collect();
+            entry
+        };
+        snapshot.processes = vec![
+            process(991101, "npm", PORT_PROJECT, None, &[]),
+            process(
+                991102,
+                "custom-server",
+                PORT_PROJECT,
+                Some(991101),
+                &[3000, 8080],
+            ),
+            process(991103, "helper", PORT_PROJECT, Some(991101), &[]),
+            process(991104, "node", PORT_PROJECT, None, &[13000]),
+            process(991105, "node", PORT_PROJECT, None, &[5173]),
+            process(3000, "node", PORT_PROJECT, None, &[]),
+            process(991106, "node", "/workspace/3000", None, &[]),
+            process(991107, "node", PORT_PROJECT, None, &[]),
+        ];
+        snapshot
+            .processes
+            .last_mut()
+            .unwrap()
+            .identity
+            .command
+            .push("3000".into());
+        app.inventory = Some(Arc::new(Inventory::build(snapshot)));
+        (app, ctx)
+    }
+
+    fn assert_pid_copy(output: &egui::FullOutput, expected: &str) {
+        let copied: Vec<_> = output
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(copied, [expected]);
+    }
+
+    #[test]
+    fn process_pid_copy_works_by_keyboard_and_feedback_follows_the_process_identity() {
+        let (mut app, ctx) = port_fixture();
+        let size = [820.0, 520.0];
+        app.port_input = "3000".into();
+        app.scope = Scope::All;
+        frame_at_size(&mut app, &ctx, vec![], size);
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        assert_eq!(text_positions(&output, "Copy PID").len(), 1);
+        let row = (None, 991102);
+        let (copy, copy_id) = app.probe.copy_pids[&row];
+        let row_id = app.probe.row_ids[&991102];
+        assert!(!copy.intersects(app.probe.rows[&991102]));
+        ctx.memory_mut(|m| m.request_focus(row_id));
+        frame_at_size(
+            &mut app,
+            &ctx,
+            vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
+            size,
+        );
+        assert_eq!(ctx.memory(|m| m.focused()), Some(copy_id));
+        let output = frame_at_size(
+            &mut app,
+            &ctx,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            size,
+        );
+        assert_pid_copy(&output, "991102");
+        assert_eq!(app.selected, None);
+        assert!(app.pending.is_none());
+        assert!(app.bulk_pending.is_none());
+
+        let mut refreshed = app.snapshot.as_deref().unwrap().clone();
+        refreshed.processes[1].age_seconds += 1;
+        let new_owner = &mut refreshed.processes[3];
+        new_owner.listeners[0].port = 3000;
+        new_owner.listeners[0].address = "127.0.0.1:3000".into();
+        app.tx.send(Message::Snapshot(refreshed.clone())).unwrap();
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        let copied = text_positions(&output, "Copied");
+        assert_eq!(copied.len(), 1);
+        assert!(app.probe.copy_pids[&row].0.contains(copied[0]));
+        assert_eq!(text_positions(&output, "Copy PID").len(), 1);
+
+        refreshed.processes[1].identity.started += 1;
+        app.tx.send(Message::Snapshot(refreshed)).unwrap();
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        assert!(text_positions(&output, "Copied").is_empty());
+        let copy = app.probe.copy_pids[&row].0;
+        assert_pid_copy(&click_at_size(&mut app, &ctx, copy, size), "991102");
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        assert_eq!(text_positions(&output, "Copied").len(), 1);
+        app.copied_pid.as_mut().unwrap().1 -= COPY_FEEDBACK_DURATION;
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        assert!(text_positions(&output, "Copied").is_empty());
+        assert_eq!(text_positions(&output, "Copy PID").len(), 2);
+    }
+
+    #[test]
+    fn project_pid_copy_targets_the_matching_child_without_changing_row_actions() {
+        let (mut app, ctx) = port_fixture();
+        let size = [820.0, 520.0];
+        app.grouped = true;
+        app.scope = Scope::All;
+        app.port_input = "3000".into();
+        frame_at_size(&mut app, &ctx, vec![], size);
+        frame_at_size(&mut app, &ctx, vec![], size);
+        assert!(app.probe.copy_pids.is_empty());
+        let check = app.probe.service_checks[&991101];
+        click_at_size(&mut app, &ctx, check, size);
+        frame_at_size(&mut app, &ctx, vec![], size);
+        let disclosure = app.probe.disclosures[&991101];
+        click_at_size(&mut app, &ctx, disclosure, size);
+        frame_at_size(&mut app, &ctx, vec![], size);
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        assert_eq!(
+            app.probe.copy_pids.keys().copied().collect::<Vec<_>>(),
+            [(Some(991101), 991102)]
+        );
+        assert!(app.probe.service_rows.contains_key(&991103));
+        let copy = app.probe.copy_pids[&(Some(991101), 991102)].0;
+        assert!(!copy.intersects(app.probe.service_rows[&991102]));
+        assert_eq!(text_positions(&output, "Copy PID").len(), 1);
+        assert_pid_copy(&click_at_size(&mut app, &ctx, copy, size), "991102");
+        let output = frame_at_size(&mut app, &ctx, vec![], size);
+        assert_eq!(text_positions(&output, "Copied").len(), 1);
+        assert_eq!(app.selected, Some(991101));
+        assert_eq!(app.selected_services, BTreeSet::from(["991101:100".into()]));
+        assert!(app.probe.service_rows.contains_key(&991102));
+        assert!(app.pending.is_none());
+        assert!(app.bulk_pending.is_none());
+    }
+
+    #[test]
+    fn project_pid_copy_targets_the_service_root_when_it_matches() {
+        let (mut app, ctx) = port_fixture();
+        app.grouped = true;
+        app.scope = Scope::All;
+        app.port_input = "3000".into();
+        let snapshot = Arc::make_mut(app.snapshot.as_mut().unwrap());
+        snapshot.processes[0].listeners = snapshot.processes[1].listeners.clone();
+        app.inventory = Some(Arc::new(Inventory::build(snapshot)));
+        warm(&mut app, &ctx);
+        assert_eq!(
+            app.probe.copy_pids.keys().copied().collect::<Vec<_>>(),
+            [(Some(991101), 991101)]
+        );
+        let copy = app.probe.copy_pids[&(Some(991101), 991101)].0;
+        assert_pid_copy(&click(&mut app, &ctx, copy), "991101");
+        let output = frame(&mut app, &ctx, vec![]);
+        assert_eq!(text_positions(&output, "Copied").len(), 1);
+
+        app.runtime = Some(Runtime::Unknown);
+        warm(&mut app, &ctx);
+        assert!(app.probe.service_rows.contains_key(&991101));
+        assert!(app.probe.copy_pids.is_empty());
+    }
+
+    #[test]
+    fn project_pid_copy_feedback_stays_on_the_activated_row_in_overlapping_services() {
+        let (mut app, ctx) = port_fixture();
+        app.grouped = true;
+        app.scope = Scope::All;
+        app.port_input = "3000".into();
+
+        let snapshot = Arc::make_mut(app.snapshot.as_mut().unwrap());
+        let parent_pid = 991108;
+        let child_pid = 991102;
+        // The lower-PID listener gets its own service before the parent branch is collected.
+        snapshot.processes[0].identity.pid = parent_pid;
+        snapshot.processes[0].listeners = vec![Listener {
+            address: "127.0.0.2:3000".into(),
+            port: 3000,
+        }];
+        snapshot.processes[1].parent = Some(parent_pid);
+        snapshot.processes[2].parent = Some(parent_pid);
+        app.inventory = Some(Arc::new(Inventory::build(snapshot)));
+
+        warm(&mut app, &ctx);
+        let disclosure = app.probe.disclosures[&parent_pid];
+        click(&mut app, &ctx, disclosure);
+        warm(&mut app, &ctx);
+        let summary = (Some(child_pid), child_pid);
+        let member = (Some(parent_pid), child_pid);
+        assert_eq!(
+            app.probe.copy_pids.keys().copied().collect::<Vec<_>>(),
+            [summary, member, (Some(parent_pid), parent_pid)]
+        );
+
+        for row in [summary, member] {
+            let copy = app.probe.copy_pids[&row].0;
+            assert_pid_copy(&click(&mut app, &ctx, copy), "991102");
+            let mut refreshed = app.snapshot.as_deref().unwrap().clone();
+            refreshed.processes[1].age_seconds += 1;
+            app.tx.send(Message::Snapshot(refreshed)).unwrap();
+            let output = frame(&mut app, &ctx, vec![]);
+            let copied = text_positions(&output, "Copied");
+            assert_eq!(copied.len(), 1);
+            assert!(app.probe.copy_pids[&row].0.contains(copied[0]));
+            assert_eq!(text_positions(&output, "Copy PID").len(), 2);
+        }
+
+        app.copied_pid.as_mut().unwrap().1 -= COPY_FEEDBACK_DURATION;
+        let output = frame(&mut app, &ctx, vec![]);
+        assert!(text_positions(&output, "Copied").is_empty());
+        assert_eq!(text_positions(&output, "Copy PID").len(), 3);
+    }
+
+    #[test]
+    fn exact_port_keeps_only_socket_owners_satisfying_every_filter() {
+        let (mut app, ctx) = port_fixture();
+        app.port_input = " 3000 ".into();
+        app.scope = Scope::All;
+        warm(&mut app, &ctx);
+        assert_eq!(app.probe.rows.keys().copied().collect::<Vec<_>>(), [991102]);
+        assert!(
+            app.probe.stop.is_none(),
+            "the unrelated selection is hidden"
+        );
+        frame(
+            &mut app,
+            &ctx,
+            vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+        );
+        assert_eq!(app.selected, Some(991102));
+
+        app.query = "/workspace/café-web".into();
+        app.runtime = Some(Runtime::Unknown);
+        app.purpose = Some(Purpose::Server);
+        warm(&mut app, &ctx);
+        assert_eq!(app.probe.rows.keys().copied().collect::<Vec<_>>(), [991102]);
+
+        app.grouped = true;
+        for query in ["/workspace/3000", "helper"] {
+            app.query = query.into();
+            warm(&mut app, &ctx);
+            assert!(app.probe.service_rows.is_empty());
+        }
+        app.query = PORT_PROJECT.into();
+        app.runtime = Some(Runtime::Node);
+        warm(&mut app, &ctx);
+        assert!(app.probe.service_rows.is_empty());
+        app.runtime = Some(Runtime::Unknown);
+        app.purpose = Some(Purpose::Watcher);
+        warm(&mut app, &ctx);
+        assert!(app.probe.service_rows.is_empty());
+    }
+
+    #[test]
+    fn port_input_validates_paste_and_preserves_keyboard_editing() {
+        for size in [[1120.0, 740.0], [820.0, 520.0]] {
+            for grouped in [true, false] {
+                let (mut app, ctx) = port_fixture();
+                app.grouped = grouped;
+                app.query = PORT_PROJECT.into();
+                app.runtime = Some(Runtime::Unknown);
+                app.purpose = Some(Purpose::Server);
+                frame_at_size(&mut app, &ctx, vec![], size);
+                frame_at_size(&mut app, &ctx, vec![], size);
+                let input = app.probe.port.unwrap();
+                assert!(
+                    input.left() >= 0.0
+                        && input.right() <= size[0]
+                        && input.top() >= 0.0
+                        && input.bottom() <= size[1],
+                    "Port input {input:?} at {size:?} with Projects set to {grouped}"
+                );
+                let pos = input.center();
+                for pressed in [true, false] {
+                    frame_at_size(
+                        &mut app,
+                        &ctx,
+                        vec![
+                            egui::Event::PointerMoved(pos),
+                            egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ],
+                        size,
+                    );
+                }
+                assert!(
+                    ctx.memory(|memory| memory.has_focus(egui::Id::new(PORT_INPUT_ID))),
+                    "clicking {input:?} at {size:?} with Projects set to {grouped} must focus Port"
+                );
+                for input in ["0", "65536", "-1", "1.5", "abc", "1", "65535", "   "] {
+                    let output = frame_at_size(
+                        &mut app,
+                        &ctx,
+                        vec![
+                            key(egui::Key::A, egui::Modifiers::COMMAND),
+                            egui::Event::Paste(input.into()),
+                        ],
+                        size,
+                    );
+                    assert_eq!(app.port_input, input);
+                    assert_eq!(
+                        !text_positions(&output, PORT_GUIDANCE).is_empty(),
+                        !matches!(input, "1" | "65535" | "   ")
+                    );
+                    if input != "   " {
+                        assert!(app.probe.rows.is_empty() && app.probe.service_rows.is_empty());
+                    } else {
+                        assert!(!app.probe.rows.is_empty() || !app.probe.service_rows.is_empty());
+                    }
+                }
+                frame_at_size(
+                    &mut app,
+                    &ctx,
+                    vec![
+                        key(egui::Key::A, egui::Modifiers::COMMAND),
+                        egui::Event::Text("30000".into()),
+                        key(egui::Key::Backspace, egui::Modifiers::NONE),
+                    ],
+                    size,
+                );
+                assert_eq!(app.port_input, "3000");
+                frame_at_size(
+                    &mut app,
+                    &ctx,
+                    vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+                    size,
+                );
+                assert_eq!(app.selected, None);
+                assert!(ctx.memory(|memory| memory.has_focus(egui::Id::new(PORT_INPUT_ID))));
+                assert_eq!(app.query, PORT_PROJECT);
+                assert_eq!(app.runtime, Some(Runtime::Unknown));
+                assert_eq!(app.purpose, Some(Purpose::Server));
+            }
+        }
+    }
+
+    #[test]
+    fn exact_port_empty_state_clears_independently_after_snapshot_changes() {
+        for grouped in [true, false] {
+            let (mut app, ctx) = port_fixture();
+            app.grouped = grouped;
+            app.port_input = "3000".into();
+            app.query = PORT_PROJECT.into();
+            app.purpose = Some(Purpose::Server);
+            app.choose(991102);
+            warm(&mut app, &ctx);
+            assert!(app.probe.stop.is_some());
+            let mut refreshed = (**app.snapshot.as_ref().unwrap()).clone();
+            refreshed.processes[1]
+                .listeners
+                .retain(|listener| listener.port != 3000);
+            app.tx.send(Message::Snapshot(refreshed)).unwrap();
+            let output = frame(&mut app, &ctx, vec![]);
+            assert_eq!(app.port_input, "3000");
+            assert_eq!(app.selected, None);
+            assert!(app.probe.stop.is_none());
+            assert!(app.probe.rows.is_empty() && app.probe.service_rows.is_empty());
+            assert!(!text_positions(&output, "No matching TCP listeners on port 3000.").is_empty());
+            warm(&mut app, &ctx);
+            let clear = app.probe.empty_clear_port.unwrap();
+            click(&mut app, &ctx, clear);
+            warm(&mut app, &ctx);
+            assert!(app.port_input.is_empty());
+            assert_eq!(app.query, PORT_PROJECT);
+            assert_eq!(app.purpose, Some(Purpose::Server));
+            assert!(!app.probe.rows.is_empty() || !app.probe.service_rows.is_empty());
+
+            app.port_input = "invalid".into();
+            warm(&mut app, &ctx);
+            let clear = app.probe.clear_port.unwrap();
+            click(&mut app, &ctx, clear);
+            assert!(app.port_input.is_empty());
+            assert_eq!(app.query, PORT_PROJECT);
+        }
+    }
+
+    #[test]
+    fn port_filtered_project_keeps_context_and_reviews_complete_checked_services() {
+        let (mut app, ctx) = port_fixture();
+        app.grouped = true;
+        warm(&mut app, &ctx);
+        let previous_check = app.probe.service_checks[&991105];
+        click(&mut app, &ctx, previous_check);
+        assert_eq!(app.selected_services, BTreeSet::from(["991105:100".into()]));
+        app.port_input = "3000".into();
+        warm(&mut app, &ctx);
+        assert_eq!(
+            app.probe.service_rows.keys().copied().collect::<Vec<_>>(),
+            [991101]
+        );
+        let expand = app.probe.disclosures[&991101];
+        click(&mut app, &ctx, expand);
+        warm(&mut app, &ctx);
+        let output = frame(&mut app, &ctx, vec![]);
+        assert!(
+            !text_positions(
+                &output,
+                "custom-server · PID 991102 · Unknown / custom · TCP 3000 listener"
+            )
+            .is_empty()
+        );
+        let helper = app.probe.service_rows[&991103];
+        click(&mut app, &ctx, helper);
+        warm(&mut app, &ctx);
+        assert_eq!(app.selected, Some(991103));
+        assert!(app.probe.stop.is_some());
+        let select = app.probe.project_select.unwrap();
+        click(&mut app, &ctx, select);
+        assert_eq!(
+            app.selected_services,
+            BTreeSet::from(["991101:100".into(), "991105:100".into()])
+        );
+        let review = app.probe.bulk_review.unwrap();
+        click(&mut app, &ctx, review);
+        let plan = app.bulk_pending.as_ref().unwrap();
+        assert_eq!(
+            plan.targets.iter().map(Entry::pid).collect::<BTreeSet<_>>(),
+            BTreeSet::from([991101, 991102, 991103, 991105])
+        );
+        warm(&mut app, &ctx);
+        let cancel = app.probe.bulk_cancel.unwrap();
+        click(&mut app, &ctx, cancel);
+        assert!(app.bulk_pending.is_none());
+        assert!(!app.busy);
+        assert!(app.rx.try_recv().is_err());
     }
 }

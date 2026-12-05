@@ -47,8 +47,36 @@ fn value(args: &[String], i: &mut usize) -> Result<String, String> {
         .cloned()
         .ok_or_else(|| format!("Missing value for {}", args[*i - 1]))
 }
+fn help_and_port(args: &[String]) -> Result<(bool, Option<u16>), String> {
+    let command = terminal::listing_command(args.first().map_or("list", String::as_str));
+    let is_help = |arg: &String| matches!(arg.as_str(), "--help" | "-h");
+    let mut help = false;
+    let mut port = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if command.is_some() && arg == "--port" {
+            if port.is_some() {
+                return Err("--port can only be specified once".into());
+            }
+            let raw = args.next().ok_or("Missing value for --port")?;
+            port = Some(
+                raw.parse::<u16>()
+                    .ok()
+                    .filter(|&number| number != 0 && raw.bytes().all(|b| b.is_ascii_digit()))
+                    .ok_or("--port must be a decimal TCP port in 1..=65535")?,
+            );
+        } else {
+            help |= is_help(arg);
+            if command.is_some() && terminal::takes_value(arg, command) {
+                help |= args.next().is_some_and(is_help);
+            }
+        }
+    }
+    Ok((help, port))
+}
 fn run(mut args: Vec<String>, mode: ColorMode) -> Result<(), String> {
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    let (help, port) = help_and_port(&args)?;
+    if help {
         write_stdout(&Terminal::stdout(mode).help())?;
         return Ok(());
     }
@@ -115,6 +143,7 @@ fn run(mut args: Vec<String>, mode: ColorMode) -> Result<(), String> {
             }
             "--all" => scope = Scope::All,
             "--listeners" => scope = Scope::Listeners,
+            "--port" => i += 1, // Already parsed before handling help.
             "--json" => json = true,
             "--search" => query = value(&args, &mut i)?,
             "--project" => {
@@ -138,6 +167,9 @@ fn run(mut args: Vec<String>, mode: ColorMode) -> Result<(), String> {
         }
         i += 1;
     }
+    if port.is_some() && scope == Scope::Development {
+        scope = Scope::Listeners;
+    }
     let mut previous_lines = 0;
     let mut previous_size = None;
     loop {
@@ -146,6 +178,7 @@ fn run(mut args: Vec<String>, mode: ColorMode) -> Result<(), String> {
         let entries: Vec<_> = snapshot
             .filtered(scope, &query, project.as_deref())
             .into_iter()
+            .filter(|entry| port.is_none_or(|port| entry.listeners.iter().any(|l| l.port == port)))
             .filter(|entry| {
                 inventory.classification(entry.pid()).is_some_and(|c| {
                     (runtimes.is_empty() || runtimes.contains(&c.runtime))

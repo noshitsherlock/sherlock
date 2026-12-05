@@ -50,9 +50,89 @@ fn redirected_and_json_outputs_preserve_their_contract() {
         .unwrap();
     let help = String::from_utf8(help.stdout).unwrap();
     assert!(help.lines().all(|s| s.width() <= 39));
+    assert!(help.contains("--port PORT"));
     let error = bin().args(["bad\x1b[31mcommand"]).output().unwrap();
     assert!(!error.status.success());
     assert!(!error.stderr.contains(&0x1b));
     let invalid = bin().args(["--color", "invalid"]).output().unwrap();
     assert!(!invalid.status.success());
+}
+
+#[test]
+fn list_and_watch_reject_invalid_port_arguments() {
+    for command in ["list", "watch"] {
+        for args in [
+            &[][..],
+            &["invalid"],
+            &["0"],
+            &["65536"],
+            &["+3000"],
+            &["3000", "--port", "3001"],
+            &["--color", "never", "3000"],
+            &["--color=never", "3000"],
+            &["--help"],
+        ] {
+            let result = bin().args([command, "--port"]).args(args).output().unwrap();
+            assert!(!result.status.success(), "{command} --port {args:?}");
+            assert!(String::from_utf8_lossy(&result.stderr).contains("--port"));
+        }
+        for help in ["--help", "-h"] {
+            for invalid in [
+                &["--port"][..],
+                &["--port", "invalid"],
+                &["--port", "0"],
+                &["--port", "65536"],
+                &["--port", "3000", "--port", "3001"],
+            ] {
+                for options in [[&[help][..], invalid], [invalid, &[help][..]]] {
+                    let result = bin().arg(command).args(options.concat()).output().unwrap();
+                    assert!(!result.status.success(), "{command} {options:?}");
+                    assert!(String::from_utf8_lossy(&result.stderr).contains("--port"));
+                }
+            }
+            for options in [
+                [help, "--port", "3000"],
+                ["--port", "3000", help],
+                ["--search", "--port", help],
+            ] {
+                let result = bin().arg(command).args(options).output().unwrap();
+                assert!(result.status.success(), "{command} {options:?}");
+                assert!(String::from_utf8_lossy(&result.stdout).contains("--port PORT"));
+            }
+        }
+    }
+    for (command, unsupported) in [
+        ("list", "--expect-start"),
+        ("watch", "--expect-start"),
+        ("list", "--interval"),
+    ] {
+        for tail in [
+            &["--port", "--help"][..],
+            &["--port", "--color=never", "3000", "--help"],
+            &["--port", "3000", "--port", "3001", "-h"],
+        ] {
+            let result = bin()
+                .args(["--color=never", command, unsupported])
+                .args(tail)
+                .output()
+                .unwrap();
+            assert!(!result.status.success(), "{command} {unsupported} {tail:?}");
+            assert!(String::from_utf8_lossy(&result.stderr).contains("--port"));
+        }
+    }
+}
+
+#[test]
+fn port_range_endpoints_use_normal_empty_state() {
+    let missing = "__sherlock_missing_界_👩‍💻__";
+    for port in ["1", "65535"] {
+        let args = ["list", "--port", port, "--search", missing];
+        let text = bin().args(args).output().unwrap();
+        assert!(text.status.success(), "{:?}", text.stderr);
+        assert!(String::from_utf8_lossy(&text.stdout).contains("No matching processes."));
+        let json = bin().args(args).arg("--json").output().unwrap();
+        assert!(json.status.success(), "{:?}", json.stderr);
+        let data: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(data["processes"], serde_json::json!([]));
+    }
 }
