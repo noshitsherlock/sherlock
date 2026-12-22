@@ -80,6 +80,8 @@ Interactive `watch` fits the visible terminal height and reports how many record
 
 A slim toolbar keeps search, Live and refresh close at hand. On wider windows, use the sidebar to switch between Development, Listening and All processes; compact windows keep the same views inline. Listening processes appear first, followed by useful working folders. Search names, folders, ports, PIDs, commands and inferred agents.
 
+The GUI opens in **Projects** and remembers your view, runtime and purpose locally between launches. **Reset filters** restores Development, all runtimes and all purposes for this session and future launches. It keeps your search and port. **Reset search and filters** also clears the search. Search, port, process and service selections, and stop confirmations are temporary. The CLI ignores these preferences.
+
 Enter a whole number from 1 through 65535 in **Port** to find processes with an observed TCP listener on that exact port. The socket owner must also satisfy the current view, text search (including folders), runtime and purpose filters. In **Projects**, expand the matching service to see which child owns the listener and inspect its launcher and helpers. **Processes** lists the matching owners. The filter stays active during refresh. Use **Clear port** to remove it while keeping the other filters.
 
 Rows distinguish project/folder, process/PID, uptime and observed ports. Select a row for a persistent inspector: Stop and Force stop stay visible above scrolling details, while full addresses, agent source and complete command remain available. Long commands start as a clearly abbreviated preview; Show full command reveals the rest. Copy requests always use the complete value and acknowledge with a check mark. Executable, parent chain and start time sit under Executable and ancestry.
@@ -139,3 +141,15 @@ The second GUI pass resolves the earlier centered-title issue. Native light/dark
 
 
 The 0.2.1 GUI refinement adds aligned service summaries, compact project paths, content-sized port badges, a separate selection review bar and quieter inspector actions. Stable widget identities preserve keyboard focus during live updates; filter popups and result dialogs keep their navigation keys. See [GUI refinement QA](docs/qa-gui-refine.md).
+
+### GUI filter regression harness
+
+Run from the checkout with locked dependencies available offline. Each run needs a fresh, absolute report directory.
+
+```sh
+mkdir -p target
+export SHERLOCK_VERIFICATION_REPORT_DIR="$(mktemp -d "$PWD/target/filter.XXXXXX")"
+cargo test --locked --offline --bin sherlock gui::tests::native_filter_verification -- --ignored --exact --nocapture --test-threads=1
+```
+
+The ignored test drives egui widgets at 1440 × 960 and 900 × 760 with a controlled inventory. It drops and reconstructs the App and egui Context in one process using isolated preferences. The directory receives `native-filter-verification.json` with input traces, primary matches and painted labels with geometry. Physical window rendering and the separate baseline comparison require independent verification.

@@ -13,6 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod preferences;
+use preferences::Filters;
+
 pub fn run() -> eframe::Result {
     let mut size = [1120.0, 740.0];
     // Development-only capture controls; release builds always use the normal viewport.
@@ -223,6 +226,7 @@ struct PidCopyRow {
 }
 
 struct App {
+    preference_path: Option<std::path::PathBuf>,
     snapshot: Option<Arc<Snapshot>>,
     inventory: Option<Arc<Inventory>>,
     grouped: bool,
@@ -255,14 +259,21 @@ struct App {
 }
 impl App {
     fn new(ctx: &egui::Context) -> Self {
+        let mut app = Self::session(ctx, preferences::path());
+        app.refresh(ctx);
+        app
+    }
+    fn session(ctx: &egui::Context, preference_path: Option<std::path::PathBuf>) -> Self {
+        let filters = Filters::load(preference_path.as_deref());
         let palette = setup(ctx);
         let (tx, rx) = mpsc::channel();
-        let mut app = Self {
+        Self {
+            preference_path,
             snapshot: None,
             inventory: None,
             grouped: true,
-            runtime: None,
-            purpose: None,
+            runtime: filters.runtime,
+            purpose: filters.purpose,
             selected_services: BTreeSet::new(),
             bulk_pending: None,
             bulk_results: None,
@@ -273,7 +284,7 @@ impl App {
                 String::new()
             },
             port_input: String::new(),
-            scope: Scope::Development,
+            scope: filters.scope,
             selected: None,
             pending: None,
             status: None,
@@ -291,9 +302,7 @@ impl App {
             search_active: false,
             #[cfg(test)]
             probe: Probe::default(),
-        };
-        app.refresh(ctx);
-        app
+        }
     }
     fn refresh(&mut self, ctx: &egui::Context) {
         if self.busy {
@@ -366,7 +375,31 @@ impl App {
             ui.ctx().request_repaint();
         }
     }
+    fn current_filters(&self) -> Filters {
+        Filters {
+            scope: self.scope,
+            runtime: self.runtime,
+            purpose: self.purpose,
+        }
+    }
+    fn reset_filters(&mut self) {
+        let defaults = Filters::default();
+        self.scope = defaults.scope;
+        self.runtime = defaults.runtime;
+        self.purpose = defaults.purpose;
+    }
     fn ui(&mut self, ctx: &egui::Context) {
+        let before = self.current_filters();
+        self.render(ctx);
+        let after = self.current_filters();
+        if after != before
+            && let Some(path) = &self.preference_path
+            && after.save(path).is_err()
+        {
+            self.status = Some(("Could not save filters".into(), true));
+        }
+    }
+    fn render(&mut self, ctx: &egui::Context) {
         #[cfg(test)]
         {
             self.probe = Probe::default();
@@ -493,6 +526,10 @@ impl App {
         });
 
         let matching: BTreeSet<u32> = entries.iter().map(|e| e.pid()).collect();
+        #[cfg(test)]
+        {
+            self.probe.matching = matching.iter().copied().collect();
+        }
         if initial_snapshot {
             self.selected = entries.first().map(|entry| entry.pid());
             if port == PortFilter::Inactive
@@ -607,7 +644,7 @@ impl App {
                         });
                     ui.add_space(6.0);
                     if self.grouped && compact {
-                        egui::ComboBox::from_id_salt("compact_scope")
+                        let _combo = egui::ComboBox::from_id_salt("compact_scope")
                             .width(112.0)
                             .selected_text(match self.scope {
                                 Scope::Development => "Development",
@@ -615,14 +652,38 @@ impl App {
                                 Scope::All => "All processes",
                             })
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(
+                                let _choice = ui.selectable_value(
                                     &mut self.scope,
                                     Scope::Development,
                                     "Development",
                                 );
-                                ui.selectable_value(&mut self.scope, Scope::Listeners, "Listening");
-                                ui.selectable_value(&mut self.scope, Scope::All, "All processes");
+                                #[cfg(test)]
+                                {
+                                    self.probe.buttons.insert("Development", _choice.rect);
+                                }
+                                let _choice = ui.selectable_value(
+                                    &mut self.scope,
+                                    Scope::Listeners,
+                                    "Listening",
+                                );
+                                #[cfg(test)]
+                                {
+                                    self.probe.buttons.insert("Listening", _choice.rect);
+                                }
+                                let _choice = ui.selectable_value(
+                                    &mut self.scope,
+                                    Scope::All,
+                                    "All processes",
+                                );
+                                #[cfg(test)]
+                                {
+                                    self.probe.buttons.insert("All processes", _choice.rect);
+                                }
                             });
+                        #[cfg(test)]
+                        {
+                            self.probe.buttons.insert("scope", _combo.response.rect);
+                        }
                     }
                     let runtime = egui::ComboBox::from_id_salt("runtime_filter")
                         .selected_text(format!(
@@ -631,9 +692,22 @@ impl App {
                         ))
                         .width(132.0)
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.runtime, None, "All runtimes");
+                            let _choice =
+                                ui.selectable_value(&mut self.runtime, None, "All runtimes");
+                            #[cfg(test)]
+                            {
+                                self.probe.buttons.insert("All runtimes", _choice.rect);
+                            }
                             for r in Runtime::ALL {
-                                ui.selectable_value(&mut self.runtime, Some(r), runtime_label(r));
+                                let _choice = ui.selectable_value(
+                                    &mut self.runtime,
+                                    Some(r),
+                                    runtime_label(r),
+                                );
+                                #[cfg(test)]
+                                {
+                                    self.probe.buttons.insert(runtime_label(r), _choice.rect);
+                                }
                             }
                         });
                     #[cfg(test)]
@@ -644,23 +718,41 @@ impl App {
                     {
                         let _ = runtime;
                     }
-                    egui::ComboBox::from_id_salt("purpose_filter")
+                    let _combo = egui::ComboBox::from_id_salt("purpose_filter")
                         .selected_text(format!(
                             "Purpose: {}",
                             self.purpose.map_or("All", |p| p.label())
                         ))
                         .width(132.0)
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.purpose, None, "All purposes");
+                            let _choice =
+                                ui.selectable_value(&mut self.purpose, None, "All purposes");
+                            #[cfg(test)]
+                            {
+                                self.probe.buttons.insert("All purposes", _choice.rect);
+                            }
                             for p in Purpose::ALL {
-                                ui.selectable_value(&mut self.purpose, Some(p), p.label());
+                                let _choice =
+                                    ui.selectable_value(&mut self.purpose, Some(p), p.label());
+                                #[cfg(test)]
+                                {
+                                    self.probe.buttons.insert(p.label(), _choice.rect);
+                                }
                             }
                         });
-                    if (self.runtime.is_some() || self.purpose.is_some())
-                        && ui.small_button("Reset").clicked()
+                    #[cfg(test)]
                     {
-                        self.runtime = None;
-                        self.purpose = None;
+                        self.probe.buttons.insert("purpose", _combo.response.rect);
+                    }
+                    if self.current_filters() != Filters::default() && {
+                        let reset = ui.small_button("Reset filters");
+                        #[cfg(test)]
+                        {
+                            self.probe.buttons.insert("reset", reset.rect);
+                        }
+                        reset.clicked()
+                    } {
+                        self.reset_filters();
                     }
                     if compact {
                         ui.end_row();
@@ -784,7 +876,9 @@ impl App {
                 ui.label(RichText::new("No matching processes").size(17.0).strong());
                 if !self.port_empty_state(ui) {
                     ui.label("Try another runtime or purpose, or browse All processes.");
-                    if ui.button("Reset search and filters").clicked() { self.query.clear(); self.runtime = None; self.purpose = None; }
+                    let reset=ui.button("Reset search and filters");
+#[cfg(test)] { self.probe.buttons.insert("empty",reset.rect); }
+if reset.clicked() { self.query.clear(); self.reset_filters(); }
                 }
             }
             egui::ScrollArea::vertical().id_salt("project_scroll").auto_shrink([false, false]).show(ui, |ui| {
@@ -2098,6 +2192,8 @@ fn skeleton(ui: &mut egui::Ui, p: Palette) {
 #[cfg(test)]
 #[derive(Default)]
 struct Probe {
+    matching: Vec<u32>,
+    buttons: std::collections::BTreeMap<&'static str, egui::Rect>,
     runtime: Option<egui::Rect>,
     port: Option<egui::Rect>,
     clear_port: Option<egui::Rect>,
@@ -2126,6 +2222,58 @@ struct Probe {
 mod tests {
     use super::*;
     use noshitsherlock::{Ancestor, Identity, ports::Listener};
+    #[test]
+    fn only_filters_survive_relaunch() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("sherlock-filters-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("filters.json");
+        let launch = || App::session(&egui::Context::default(), Some(path.clone()));
+        let mut app = launch();
+        assert!(app.grouped && app.current_filters() == Filters::default());
+        app.grouped = false;
+        app.scope = Scope::Listeners;
+        app.runtime = Some(Runtime::Node);
+        app.purpose = Some(Purpose::Server);
+        app.query = "private".into();
+        app.port_input = "5173".into();
+        app.selected = Some(42);
+        app.selected_services.insert("service".into());
+        app.bulk_force = true;
+        app.current_filters().save(&path).unwrap();
+        let record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            record,
+            serde_json::json!({"version":1,"scope":"listeners","runtime":"node","purpose":"server"})
+        );
+        let next = launch();
+        assert!(next.grouped && next.current_filters() == app.current_filters());
+        assert!(next.query.is_empty() && next.port_input.is_empty());
+        assert!(next.selected.is_none() && next.selected_services.is_empty());
+        assert!(next.pending.is_none() && next.bulk_pending.is_none() && !next.bulk_force);
+        assert!(next.stopping_pid.is_none() && !next.busy);
+        app.reset_filters();
+        assert_eq!(app.query, "private");
+        assert_eq!(app.port_input, "5173");
+        app.current_filters().save(&path).unwrap();
+        assert!(launch().current_filters() == Filters::default());
+
+        for bad in ["{", r#"{"version":2,"scope":"all"}"#] {
+            fs::write(&path, bad).unwrap();
+            assert!(launch().current_filters() == Filters::default());
+        }
+        fs::write(
+            &path,
+            r#"{"version":1,"scope":"all","runtime":"invalid","purpose":12}"#,
+        )
+        .unwrap();
+        app.scope = Scope::All;
+        assert!(launch().current_filters() == app.current_filters());
+        assert!(app.current_filters().save(&path.join("child")).is_err());
+        assert!(app.scope == Scope::All);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     fn fixture() -> (App, egui::Context) {
         let ctx = egui::Context::default();
         let palette = setup(&ctx);
@@ -2159,6 +2307,7 @@ mod tests {
             age_seconds: 95,
         };
         let app = App {
+            preference_path: None,
             snapshot: Some(Arc::new(Snapshot {
                 processes: vec![
                     entry(991101, "/workspace/café-web", true),
@@ -3078,5 +3227,427 @@ mod tests {
         assert!(app.bulk_pending.is_none());
         assert!(!app.busy);
         assert!(app.rx.try_recv().is_err());
+    }
+    use serde_json::{Value, json};
+    use std::fs;
+
+    fn controlled_snapshot() -> Snapshot {
+        let template = fixture().0.snapshot.unwrap().processes[0].clone();
+        let processes = (991201..=991204)
+            .map(|pid| {
+                let mut e = template.clone();
+                e.identity.pid = pid;
+                e.cwd = Some(format!("/workspace/project-{pid}"));
+                if pid == 991202 {
+                    e.name = "python".into();
+                    e.identity.command[0] = "python".into();
+                    e.identity.executable = Some("/test/python".into());
+                }
+                if pid != 991203 {
+                    e.identity.command.push("--watch".into());
+                }
+                if pid == 991204 {
+                    e.listeners.clear();
+                } else {
+                    let port = 5173 + (pid - 991201) as u16;
+                    e.listeners[0].port = port;
+                    e.listeners[0].address = format!("127.0.0.1:{port}");
+                }
+                e
+            })
+            .collect();
+        Snapshot {
+            processes,
+            warnings: vec![],
+            scanned_at: 200,
+        }
+    }
+
+    struct Driver {
+        app: App,
+        ctx: egui::Context,
+        size: [u32; 2],
+        generation: u32,
+        frame: u32,
+        actions: Vec<Value>,
+        observations: Vec<Value>,
+        paint: Vec<Value>,
+    }
+    impl Driver {
+        fn launch(path: &Path, size: [u32; 2], generation: u32) -> Self {
+            let ctx = egui::Context::default();
+            let mut app = App::session(&ctx, Some(path.to_owned()));
+            app.auto_refresh = false;
+            assert!(
+                app.grouped
+                    && app.selected.is_none()
+                    && app.selected_services.is_empty()
+                    && app.pending.is_none()
+                    && app.bulk_pending.is_none()
+                    && !app.bulk_force
+                    && app.query.is_empty()
+                    && app.port_input.is_empty()
+                    && !app.busy
+                    && app.stopping_pid.is_none()
+            );
+            app.tx
+                .send(Message::Snapshot(controlled_snapshot()))
+                .unwrap();
+            let mut d = Self {
+                app,
+                ctx,
+                size,
+                generation,
+                frame: 0,
+                actions: vec![],
+                observations: vec![],
+                paint: vec![],
+            };
+            d.draw(vec![]);
+            assert!(d.app.inventory.is_some() && !d.app.busy && d.app.stopping_pid.is_none());
+            assert_eq!(d.app.probe.buttons.contains_key("scope"), size[0] < 1060);
+            assert!(!d.paint.is_empty());
+            d.record("first inventory");
+            d
+        }
+        fn reopen(self, path: &Path) -> Self {
+            let Self {
+                size,
+                generation,
+                actions,
+                observations,
+                app,
+                ctx,
+                ..
+            } = self;
+            drop((app, ctx));
+            let mut next = Self::launch(path, size, generation + 1);
+            next.actions = actions;
+            next.observations.splice(..0, observations);
+            next
+        }
+        fn draw(&mut self, events: Vec<egui::Event>) {
+            self.frame += 1;
+            let out = frame_at_size(
+                &mut self.app,
+                &self.ctx,
+                events,
+                self.size.map(|x| x as f32),
+            );
+            fn visit(s: &egui::Shape, paint: &mut Vec<Value>) {
+                match s {
+                    egui::Shape::Text(t) => paint.push(json!([
+                        t.galley.job.text,
+                        t.pos.x,
+                        t.pos.y,
+                        t.galley.size().x,
+                        t.galley.size().y
+                    ])),
+                    egui::Shape::Vec(v) => {
+                        for shape in v {
+                            visit(shape, paint)
+                        }
+                    }
+                    _ => (),
+                }
+            }
+            self.paint.clear();
+            for s in out.shapes {
+                visit(&s.shape, &mut self.paint);
+            }
+        }
+        fn controls(&self) -> Value {
+            let a = &self.app;
+            json!({"scope":(["development","listeners","all"][scope_key(a.scope) as usize]),
+                "runtime":a.runtime,"purpose":a.purpose,"display":if a.grouped {"projects"}else{"processes"}})
+        }
+        fn state(&self) -> Value {
+            json!({"controls":self.controls(),"visible_ids":self.app.probe.matching,"search":self.app.query,
+                "port":self.app.port_input,"reset_available":self.app.probe.buttons.contains_key("reset"),
+                "generation":self.generation,"frame":self.frame,"viewport":self.size,
+                "stop_pending":self.app.pending.is_some()||self.app.bulk_pending.is_some(),"stopping_pid":self.app.stopping_pid,
+                "selected_services":self.app.selected_services.len(),"selected":self.app.selected,"status":self.app.status})
+        }
+        fn record(&mut self, label: &str) {
+            let mut state = self.state();
+            state["event"] = json!(label);
+            state["paint"] = json!(self.paint);
+            self.observations.push(state);
+        }
+        fn click(&mut self, key: &str) {
+            self.draw(vec![]);
+            self.draw(vec![]);
+            let p = &self.app.probe;
+            let rect = match key {
+                "runtime" => p.runtime.unwrap(),
+                "search" => p.search.unwrap(),
+                "port" => p.port.unwrap(),
+                "clear port" => p.empty_clear_port.unwrap(),
+                "Development" if self.size[0] > 1060 => p.views[&0],
+                "Listening" if self.size[0] > 1060 => p.views[&1],
+                _ => p.buttons[key],
+            };
+            let pos = rect.center();
+            assert!(
+                rect.is_positive()
+                    && pos.x > 0.
+                    && pos.y > 0.
+                    && pos.x < self.size[0] as f32
+                    && pos.y < self.size[1] as f32,
+                "{key} {rect:?}"
+            );
+            let before = self.state();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.draw(vec![egui::Event::PointerMoved(pos), button(true)]);
+            self.draw(vec![button(false)]);
+            self.draw(vec![]);
+            let after = self.state();
+            self.actions.push(json!({"control":key,"input":"pointer","rect":[rect.left(),rect.top(),rect.right(),rect.bottom()],
+                "generation":self.generation,"frame":self.frame,"viewport":self.size,"before":before,"after":after,
+                "phase":if self.generation==1 {"before_relaunch"}else{"after_relaunch"},
+                "manual_correction":self.generation>1 && before["controls"]!=after["controls"]}));
+        }
+        fn type_text(&mut self, key: &str, text: &str) {
+            self.click(key);
+            let before = self.state();
+            self.draw(vec![egui::Event::Text(text.into())]);
+            self.draw(vec![]);
+            self.actions.push(json!({"control":key,"input":"keyboard","text":text,"before":before,"after":self.state(),
+                "generation":self.generation,"frame":self.frame,"viewport":self.size,"manual_correction":false,"phase":if self.generation==1 {"before_relaunch"}else{"after_relaunch"}}));
+        }
+        fn choose(&mut self, key: &str, label: &str) {
+            let before = self.controls();
+            if key != "scope" || self.size[0] < 1060 {
+                self.click(key);
+            }
+            self.click(label);
+            assert_ne!(before[key], self.controls()[key], "{label}");
+            self.record(label);
+        }
+        fn select_three(&mut self) {
+            self.choose("scope", "Listening");
+            assert_eq!(self.app.probe.matching, [991201, 991202, 991203]);
+            self.choose("runtime", "Node.js");
+            assert_eq!(self.app.probe.matching, [991201, 991203]);
+            self.choose("purpose", Purpose::Watcher.label());
+            self.check_target();
+        }
+        fn check_target(&self) {
+            assert_eq!(
+                self.controls(),
+                json!({"scope":"listeners","runtime":"node","purpose":"watcher","display":"projects"})
+            );
+            assert_eq!(self.app.probe.matching, [991201]);
+            for label in [
+                "Listening",
+                "Runtime: Node.js",
+                "Purpose: Watchers / builds",
+                "Projects",
+            ] {
+                assert!(self.paint.iter().any(|item| item[0] == label), "{label}");
+            }
+        }
+        fn storage(&self) -> Value {
+            let bytes = fs::read_to_string(self.app.preference_path.as_ref().unwrap()).unwrap();
+            let record: Value = serde_json::from_str(&bytes).unwrap();
+            let c = self.controls();
+            assert_eq!(
+                record,
+                json!({"version":1,"scope":c["scope"],"runtime":c["runtime"],"purpose":c["purpose"]})
+            );
+            json!({"bytes":bytes,"record":record})
+        }
+        fn case(&self, id: &str, storage: Value) -> Value {
+            let mut result = self.state();
+            result["id"] = json!(id);
+            result["actions"] = json!(self.actions);
+            result["observations"] = json!(self.observations);
+            result["storage"] = storage;
+            result["status"] = json!("passed");
+            result
+        }
+    }
+    #[test]
+    #[ignore = "requires a fresh owned report directory"]
+    fn native_filter_verification() {
+        let root =
+            std::path::PathBuf::from(std::env::var_os("SHERLOCK_VERIFICATION_REPORT_DIR").unwrap());
+        assert!(root.is_absolute() && fs::symlink_metadata(&root).unwrap().is_dir());
+        let report = root.join("native-filter-verification.json");
+        assert!(!report.try_exists().unwrap());
+        let snapshot = controlled_snapshot();
+        let inventory = Inventory::build(&snapshot);
+        let entries:Vec<_>=snapshot.processes.iter().map(|e|{
+            let pid=e.pid();
+            let c=inventory.classification(pid).unwrap();
+            assert_eq!(c.runtime==Runtime::Node,pid!=991202);
+            assert_eq!(c.purposes.contains(&Purpose::Watcher),pid!=991203);
+            assert_eq!(e.listeners.is_empty(),pid==991204);
+            json!({"pid":pid,"runtime":c.runtime,"purposes":c.purposes,"listening":!e.listeners.is_empty()})
+        }).collect();
+        let mut cases = Vec::new();
+        for size in [[1440, 960], [900, 760]] {
+            let dir = root.join(format!("fixture-{}", size[0]));
+            fs::create_dir(&dir).unwrap();
+            let path = dir.join("filters.json");
+            let mut d = Driver::launch(&path, size, 1);
+            assert!(d.app.current_filters() == Filters::default() && !path.exists());
+            assert_eq!(d.app.probe.matching, [991201, 991202, 991203, 991204]);
+            cases.push(d.case("AC-01", json!({"exists":path.exists()})));
+            d.select_three();
+            let saved = d.storage();
+            d.type_text("search", "node");
+            d.type_text("port", "5173");
+            assert_eq!(d.app.query, "node");
+            assert_eq!(d.app.port_input, "5173");
+            d.app.selected_services.insert("temporary".into());
+            d.app.selected = Some(991204);
+            d.app.pending = Some((snapshot.processes[0].clone(), false));
+            d.record("transient state before dropping App and Context");
+            d = d.reopen(&path);
+            d.check_target();
+            assert_eq!(d.storage(), saved);
+            assert_ne!(d.app.selected, Some(991204));
+            let changes = d
+                .actions
+                .iter()
+                .filter(|a| a["generation"] == d.generation && a["manual_correction"] == true)
+                .count();
+            assert_eq!(changes, 0);
+            for id in ["AC-02", "AC-06", "AC-07", "AC-10"] {
+                let mut case = d.case(id, saved.clone());
+                case["first_inventory_after_relaunch"] = d.observations.last().unwrap().clone();
+                case["manual_filter_changes_after_relaunch"] = json!(changes);
+                cases.push(case);
+            }
+            d.observations.clear();
+            for (key, label, expected) in [
+                ("runtime", "All runtimes", vec![991201, 991202]),
+                ("purpose", "All purposes", vec![991201, 991202, 991203]),
+                ("scope", "Development", vec![991201, 991202, 991203, 991204]),
+            ] {
+                d.choose(key, label);
+                let stored = d.storage();
+                d = d.reopen(&path);
+                assert_eq!(d.storage(), stored);
+                assert_eq!(d.app.probe.matching, expected);
+                d.observations.last_mut().unwrap()["storage"] = stored;
+            }
+            assert!(d.app.current_filters() == Filters::default());
+            cases.push(d.case("AC-03", d.storage()));
+            d.observations.clear();
+            d.actions.clear();
+            d.choose("scope", "Listening");
+            d.type_text("search", "node");
+            d.type_text("port", "5173");
+            assert!(d.app.probe.buttons.contains_key("reset"));
+            d.click("reset");
+            assert!(d.app.current_filters() == Filters::default());
+            assert_eq!(d.app.query, "node");
+            assert_eq!(d.app.port_input, "5173");
+            d.record("toolbar reset");
+            d = d.reopen(&path);
+            assert!(d.app.current_filters() == Filters::default());
+            cases.push(d.case("AC-04", d.storage()));
+            d.observations.clear();
+            d.actions.clear();
+            d.select_three();
+            d.type_text("search", "absent");
+            d.type_text("port", "9999");
+            assert_eq!(d.app.port_input, "9999");
+            let before = d.controls();
+            d.click("clear port");
+            assert_eq!(d.controls(), before);
+            assert!(
+                d.app.port_input.is_empty()
+                    && d.app.query == "absent"
+                    && d.app.probe.matching.is_empty()
+            );
+            d.click("empty");
+            assert!(d.app.current_filters() == Filters::default() && d.app.query.is_empty());
+            d.record("empty reset");
+            d = d.reopen(&path);
+            assert!(d.app.current_filters() == Filters::default());
+            cases.push(d.case("AC-05", d.storage()));
+            drop(d);
+            cases.push(failure_case(&path, size));
+            fs::remove_dir_all(dir).unwrap();
+        }
+        assert_eq!(cases.len(), 18);
+        let bytes=serde_json::to_vec(&json!({"schema_version":1,"kind":"candidate","harness":"egui-production-controls-v1",
+            "evidence_kind":"headless-egui-controls-and-paint-not-physical-desktop","cases":cases,
+            "inventory":{"entries":entries,"desired_filters":{"scope":"listeners","runtime":"node","purpose":"watcher"},
+            "matching_ids":[991201],"exclusions":[{"pid":991202,"reason":"runtime"},{"pid":991203,"reason":"purpose"},{"pid":991204,"reason":"scope"}]}})).unwrap();
+        assert!(bytes.len() <= 4 * 1024 * 1024);
+        std::io::Write::write_all(&mut fs::File::create_new(report).unwrap(), &bytes).unwrap();
+    }
+
+    fn failure_case(path: &Path, size: [u32; 2]) -> Value {
+        let mut observations = vec![];
+        for (index, (name, data)) in [
+            ("malformed", "{".to_owned()),
+            ("unsupported", r#"{"version":2,"scope":"all"}"#.into()),
+            (
+                "partial",
+                r#"{"version":1,"scope":"all","purpose":12,"runtime":"bad"}"#.into(),
+            ),
+            (
+                "oversized",
+                format!(r#"{{"version":1,"scope":"all"}}{}"#, " ".repeat(4096)),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            fs::write(path, data).unwrap();
+            let mut d = Driver::launch(path, size, index as u32 + 1);
+            assert_eq!(
+                d.controls()["scope"],
+                if name == "partial" {
+                    "all"
+                } else {
+                    "development"
+                }
+            );
+            assert!(d.app.runtime.is_none() && d.app.purpose.is_none());
+            d.record(name);
+            observations.push(d.observations.pop().unwrap());
+        }
+        fs::remove_file(path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            // SAFETY: name is a live NUL-terminated fixture path.
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+            let owned = path.to_owned();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let mut d = Driver::launch(&owned, size, 5);
+                assert!(d.app.current_filters() == Filters::default());
+                d.record("FIFO");
+                tx.send(d.observations.pop().unwrap()).unwrap();
+            });
+            observations.push(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+            fs::remove_file(path).unwrap();
+        }
+        fs::create_dir(path).unwrap();
+        let mut d = Driver::launch(path, size, 6);
+        assert!(d.app.current_filters() == Filters::default());
+        d.observations.splice(..0, observations);
+        d.choose("scope", "Listening");
+        assert_eq!(d.app.status, Some(("Could not save filters".into(), true)));
+        d.choose("runtime", "Node.js");
+        assert_eq!(d.app.probe.matching, [991201, 991203]);
+        assert!(path.is_dir());
+        d.case(
+            "AC-08",
+            json!({"directory_in_place_of_file":path.is_dir(),"save_error":d.app.status}),
+        )
     }
 }
